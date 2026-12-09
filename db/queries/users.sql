@@ -31,3 +31,8 @@ SELECT
     account_status
 FROM public.users
 WHERE id = $1;
+
+-- name: EnsureUserProfile :exec
+INSERT INTO public.users (id)
+VALUES ($1)
+ON CONFLICT (id) DO NOTHING;

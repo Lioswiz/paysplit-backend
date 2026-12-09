@@ -90,7 +90,7 @@ func (s *Service) Logout(
 	_, err := s.client.Request(
 		ctx,
 		http.MethodPost,
-		"/logout",
+		"/logout?scope=local",
 		accessToken,
 		nil,
 	)

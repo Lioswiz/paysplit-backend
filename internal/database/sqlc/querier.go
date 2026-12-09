@@ -12,6 +12,7 @@ import (
 
 type Querier interface {
 	CreateUserProfile(ctx context.Context, arg CreateUserProfileParams) (User, error)
+	EnsureUserProfile(ctx context.Context, id pgtype.UUID) error
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	GetUserKYCStatus(ctx context.Context, id pgtype.UUID) (GetUserKYCStatusRow, error)
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error)
