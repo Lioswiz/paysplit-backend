@@ -36,7 +36,7 @@ func main() {
 	cancel()
 
 	if err != nil {
-		log.Fatal("Database connection failed")
+		log.Fatalf("Database startup failed: %s", database.DiagnosticError(err))
 	}
 
 	defer db.Close()
