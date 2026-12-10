@@ -11,10 +11,21 @@ import (
 )
 
 type Querier interface {
+	CountVerifiedKYCChecks(ctx context.Context, arg CountVerifiedKYCChecksParams) (int64, error)
+	CreateKYCSession(ctx context.Context, arg CreateKYCSessionParams) (KycSession, error)
+	CreateKYCVerification(ctx context.Context, arg CreateKYCVerificationParams) (KycVerification, error)
 	CreateUserProfile(ctx context.Context, arg CreateUserProfileParams) (User, error)
 	EnsureUserProfile(ctx context.Context, id pgtype.UUID) error
+	ExpireAbandonedKYCSessions(ctx context.Context, arg ExpireAbandonedKYCSessionsParams) error
+	GetKYCSession(ctx context.Context, arg GetKYCSessionParams) (KycSession, error)
+	GetLatestKYCSession(ctx context.Context, arg GetLatestKYCSessionParams) (KycSession, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	GetUserKYCStatus(ctx context.Context, id pgtype.UUID) (GetUserKYCStatusRow, error)
+	ListKYCSessionVerifications(ctx context.Context, arg ListKYCSessionVerificationsParams) ([]KycVerification, error)
+	ListUserKYCSessions(ctx context.Context, userID pgtype.UUID) ([]KycSession, error)
+	ListUserKYCVerifications(ctx context.Context, userID pgtype.UUID) ([]KycVerification, error)
+	UpdateKYCSessionStatus(ctx context.Context, arg UpdateKYCSessionStatusParams) (KycSession, error)
+	UpdateKYCVerificationResult(ctx context.Context, arg UpdateKYCVerificationResultParams) (KycVerification, error)
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error)
 }
 
