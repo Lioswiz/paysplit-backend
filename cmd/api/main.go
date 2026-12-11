@@ -14,6 +14,7 @@ import (
 	"paysplit/internal/integrations/supabase"
 	"paysplit/internal/middleware"
 	"paysplit/internal/services/auth"
+	"paysplit/internal/services/beneficiary"
 	"paysplit/internal/services/kyc"
 	"paysplit/internal/services/wallet"
 
@@ -141,6 +142,14 @@ func main() {
 	walletRoutes.Use(middleware.RequireAuth(authService))
 	walletRoutes.Use(middleware.EnsureProfile(sqlc.New(db)))
 	walletHandler.Register(walletRoutes)
+
+	beneficiaryService := beneficiary.NewService(db)
+	beneficiaryHandler := handlers.NewBeneficiaryHandler(beneficiaryService)
+
+	beneficiaryRoutes := api.Group("/beneficiaries")
+	beneficiaryRoutes.Use(middleware.RequireAuth(authService))
+	beneficiaryRoutes.Use(middleware.EnsureProfile(sqlc.New(db)))
+	beneficiaryHandler.Register(beneficiaryRoutes)
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
