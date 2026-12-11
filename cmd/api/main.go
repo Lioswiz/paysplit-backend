@@ -16,6 +16,7 @@ import (
 	"paysplit/internal/services/auth"
 	"paysplit/internal/services/beneficiary"
 	"paysplit/internal/services/kyc"
+	"paysplit/internal/services/splitrule"
 	"paysplit/internal/services/wallet"
 
 	"github.com/gin-gonic/gin"
@@ -150,6 +151,14 @@ func main() {
 	beneficiaryRoutes.Use(middleware.RequireAuth(authService))
 	beneficiaryRoutes.Use(middleware.EnsureProfile(sqlc.New(db)))
 	beneficiaryHandler.Register(beneficiaryRoutes)
+
+	splitRuleService := splitrule.NewService(db)
+	splitRuleHandler := handlers.NewSplitRuleHandler(splitRuleService)
+
+	splitRuleRoutes := api.Group("/split-rules")
+	splitRuleRoutes.Use(middleware.RequireAuth(authService))
+	splitRuleRoutes.Use(middleware.EnsureProfile(sqlc.New(db)))
+	splitRuleHandler.Register(splitRuleRoutes)
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
