@@ -23,6 +23,7 @@ func (h *SplitRuleHandler) Register(
 	routes *gin.RouterGroup,
 ) {
 	routes.POST("", h.Create)
+	routes.POST("/preview", h.Preview)
 	routes.GET("", h.List)
 	routes.GET("/:id", h.Get)
 	routes.PUT("/:id", h.Update)
