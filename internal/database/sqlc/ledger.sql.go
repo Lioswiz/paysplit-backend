@@ -97,7 +97,7 @@ INSERT INTO public.ledger_transactions (
     transaction_type
 )
 VALUES ($1, $2, $3)
-RETURNING id, reference, description, transaction_type, created_at
+RETURNING id, reference, description, transaction_type, created_at, posting_xid
 `
 
 type CreateLedgerTransactionParams struct {
@@ -115,6 +115,7 @@ func (q *Queries) CreateLedgerTransaction(ctx context.Context, arg CreateLedgerT
 		&i.Description,
 		&i.TransactionType,
 		&i.CreatedAt,
+		&i.PostingXid,
 	)
 	return i, err
 }
@@ -192,7 +193,7 @@ func (q *Queries) GetLedgerAccountByID(ctx context.Context, id pgtype.UUID) (Led
 }
 
 const getLedgerTransactionByReference = `-- name: GetLedgerTransactionByReference :one
-SELECT id, reference, description, transaction_type, created_at
+SELECT id, reference, description, transaction_type, created_at, posting_xid
 FROM public.ledger_transactions
 WHERE reference = $1
 `
@@ -206,6 +207,7 @@ func (q *Queries) GetLedgerTransactionByReference(ctx context.Context, reference
 		&i.Description,
 		&i.TransactionType,
 		&i.CreatedAt,
+		&i.PostingXid,
 	)
 	return i, err
 }
