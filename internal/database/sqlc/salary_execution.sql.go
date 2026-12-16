@@ -11,6 +11,84 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const completeWalletOnlyPayCycle = `-- name: CompleteWalletOnlyPayCycle :one
+UPDATE public.pay_cycles pc
+SET status = 'completed',
+    executed_at = NOW(),
+    updated_at = NOW()
+WHERE pc.id = $1
+AND pc.user_id = $2
+AND pc.status = 'processing'
+AND EXISTS (
+    SELECT 1
+    FROM public.split_executions se
+    WHERE se.pay_cycle_id = pc.id
+    AND se.user_id = pc.user_id
+    AND se.status = 'completed'
+)
+RETURNING pc.id, pc.user_id, pc.period_start, pc.period_end, pc.status, pc.executed_at, pc.created_at, pc.updated_at
+`
+
+type CompleteWalletOnlyPayCycleParams struct {
+	ID     pgtype.UUID `json:"id"`
+	UserID pgtype.UUID `json:"user_id"`
+}
+
+func (q *Queries) CompleteWalletOnlyPayCycle(ctx context.Context, arg CompleteWalletOnlyPayCycleParams) (PayCycle, error) {
+	row := q.db.QueryRow(ctx, completeWalletOnlyPayCycle, arg.ID, arg.UserID)
+	var i PayCycle
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.Status,
+		&i.ExecutedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const completeWalletOnlySplitExecution = `-- name: CompleteWalletOnlySplitExecution :one
+UPDATE public.split_executions se
+SET status = 'completed',
+    completed_at = NOW()
+WHERE se.id = $1
+AND se.user_id = $2
+AND se.status = 'processing'
+AND NOT EXISTS (
+    SELECT 1
+    FROM public.transfers t
+    WHERE t.split_execution_id = se.id
+)
+RETURNING se.id, se.user_id, se.pay_cycle_id, se.income_event_id, se.idempotency_key, se.trigger_type, se.total_amount_kobo, se.allocated_amount_kobo, se.status, se.created_at, se.completed_at
+`
+
+type CompleteWalletOnlySplitExecutionParams struct {
+	ID     pgtype.UUID `json:"id"`
+	UserID pgtype.UUID `json:"user_id"`
+}
+
+func (q *Queries) CompleteWalletOnlySplitExecution(ctx context.Context, arg CompleteWalletOnlySplitExecutionParams) (SplitExecution, error) {
+	row := q.db.QueryRow(ctx, completeWalletOnlySplitExecution, arg.ID, arg.UserID)
+	var i SplitExecution
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.PayCycleID,
+		&i.IncomeEventID,
+		&i.IdempotencyKey,
+		&i.TriggerType,
+		&i.TotalAmountKobo,
+		&i.AllocatedAmountKobo,
+		&i.Status,
+		&i.CreatedAt,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
 const createPendingPayCycle = `-- name: CreatePendingPayCycle :one
 INSERT INTO public.pay_cycles (
     user_id,
@@ -42,6 +120,155 @@ func (q *Queries) CreatePendingPayCycle(ctx context.Context, arg CreatePendingPa
 		&i.ExecutedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const createPendingSalaryTransfer = `-- name: CreatePendingSalaryTransfer :one
+INSERT INTO public.transfers (
+    user_id,
+    split_execution_id,
+    beneficiary_id,
+    amount_kobo,
+    currency,
+    reference,
+    provider,
+    status,
+    environment
+)
+SELECT
+    se.user_id,
+    se.id,
+    b.id,
+    $1::bigint,
+    'NGN',
+    $2::text,
+    b.provider,
+    'pending',
+    'sandbox'
+FROM public.split_executions se
+JOIN public.beneficiaries b
+    ON b.user_id = se.user_id
+WHERE se.id = $3::uuid
+AND se.user_id = $4::uuid
+AND b.id = $5::uuid
+AND se.status = 'processing'
+AND b.status = 'active'
+AND b.is_verified = TRUE
+AND b.provider = $6::text
+AND b.recipient_code IS NOT NULL
+AND btrim(b.recipient_code) <> ''
+AND $1::bigint > 0
+RETURNING id, user_id, split_execution_id, beneficiary_id, amount_kobo, currency, reference, provider, provider_reference, status, failure_reason, created_at, updated_at, environment
+`
+
+type CreatePendingSalaryTransferParams struct {
+	AmountKobo       int64       `json:"amount_kobo"`
+	Reference        string      `json:"reference"`
+	SplitExecutionID pgtype.UUID `json:"split_execution_id"`
+	UserID           pgtype.UUID `json:"user_id"`
+	BeneficiaryID    pgtype.UUID `json:"beneficiary_id"`
+	Provider         string      `json:"provider"`
+}
+
+func (q *Queries) CreatePendingSalaryTransfer(ctx context.Context, arg CreatePendingSalaryTransferParams) (Transfer, error) {
+	row := q.db.QueryRow(ctx, createPendingSalaryTransfer,
+		arg.AmountKobo,
+		arg.Reference,
+		arg.SplitExecutionID,
+		arg.UserID,
+		arg.BeneficiaryID,
+		arg.Provider,
+	)
+	var i Transfer
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.SplitExecutionID,
+		&i.BeneficiaryID,
+		&i.AmountKobo,
+		&i.Currency,
+		&i.Reference,
+		&i.Provider,
+		&i.ProviderReference,
+		&i.Status,
+		&i.FailureReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Environment,
+	)
+	return i, err
+}
+
+const createProcessingSplitExecution = `-- name: CreateProcessingSplitExecution :one
+INSERT INTO public.split_executions (
+    user_id,
+    pay_cycle_id,
+    income_event_id,
+    idempotency_key,
+    trigger_type,
+    total_amount_kobo,
+    allocated_amount_kobo,
+    status
+)
+SELECT
+    pc.user_id,
+    pc.id,
+    ie.id,
+    $1::text,
+    $2::text,
+    ie.net_amount_kobo,
+    $3::bigint,
+    'processing'
+FROM public.pay_cycles pc
+JOIN public.income_events ie
+    ON ie.user_id = pc.user_id
+WHERE pc.id = $4::uuid
+AND pc.user_id = $5::uuid
+AND ie.id = $6::uuid
+AND pc.status = 'processing'
+AND ie.status = 'confirmed'
+AND ie.settlement_status = 'settled'
+AND ie.settled_at IS NOT NULL
+AND ie.environment = 'sandbox'
+AND ie.currency = 'NGN'
+AND ie.net_amount_kobo > 0
+AND $3::bigint >= 0
+AND $3::bigint <= ie.net_amount_kobo
+RETURNING id, user_id, pay_cycle_id, income_event_id, idempotency_key, trigger_type, total_amount_kobo, allocated_amount_kobo, status, created_at, completed_at
+`
+
+type CreateProcessingSplitExecutionParams struct {
+	IdempotencyKey      string      `json:"idempotency_key"`
+	TriggerType         string      `json:"trigger_type"`
+	AllocatedAmountKobo int64       `json:"allocated_amount_kobo"`
+	PayCycleID          pgtype.UUID `json:"pay_cycle_id"`
+	UserID              pgtype.UUID `json:"user_id"`
+	IncomeEventID       pgtype.UUID `json:"income_event_id"`
+}
+
+func (q *Queries) CreateProcessingSplitExecution(ctx context.Context, arg CreateProcessingSplitExecutionParams) (SplitExecution, error) {
+	row := q.db.QueryRow(ctx, createProcessingSplitExecution,
+		arg.IdempotencyKey,
+		arg.TriggerType,
+		arg.AllocatedAmountKobo,
+		arg.PayCycleID,
+		arg.UserID,
+		arg.IncomeEventID,
+	)
+	var i SplitExecution
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.PayCycleID,
+		&i.IncomeEventID,
+		&i.IdempotencyKey,
+		&i.TriggerType,
+		&i.TotalAmountKobo,
+		&i.AllocatedAmountKobo,
+		&i.Status,
+		&i.CreatedAt,
+		&i.CompletedAt,
 	)
 	return i, err
 }
@@ -161,6 +388,55 @@ func (q *Queries) GetUserPayCycleByPeriod(ctx context.Context, arg GetUserPayCyc
 	return i, err
 }
 
+const listSalaryExecutionTransfers = `-- name: ListSalaryExecutionTransfers :many
+SELECT id, user_id, split_execution_id, beneficiary_id, amount_kobo, currency, reference, provider, provider_reference, status, failure_reason, created_at, updated_at, environment
+FROM public.transfers
+WHERE user_id = $1
+AND split_execution_id = $2
+AND environment = 'sandbox'
+ORDER BY created_at, id
+`
+
+type ListSalaryExecutionTransfersParams struct {
+	UserID           pgtype.UUID `json:"user_id"`
+	SplitExecutionID pgtype.UUID `json:"split_execution_id"`
+}
+
+func (q *Queries) ListSalaryExecutionTransfers(ctx context.Context, arg ListSalaryExecutionTransfersParams) ([]Transfer, error) {
+	rows, err := q.db.Query(ctx, listSalaryExecutionTransfers, arg.UserID, arg.SplitExecutionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Transfer{}
+	for rows.Next() {
+		var i Transfer
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.SplitExecutionID,
+			&i.BeneficiaryID,
+			&i.AmountKobo,
+			&i.Currency,
+			&i.Reference,
+			&i.Provider,
+			&i.ProviderReference,
+			&i.Status,
+			&i.FailureReason,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Environment,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockExecutableIncomeEvent = `-- name: LockExecutableIncomeEvent :one
 SELECT id, user_id, collection_account_id, provider, provider_reference, amount_kobo, currency, status, received_at, created_at, environment, fee_kobo, net_amount_kobo, settlement_status, settled_at
 FROM public.income_events
@@ -218,6 +494,37 @@ type LockUserPayCycleParams struct {
 
 func (q *Queries) LockUserPayCycle(ctx context.Context, arg LockUserPayCycleParams) (PayCycle, error) {
 	row := q.db.QueryRow(ctx, lockUserPayCycle, arg.ID, arg.UserID)
+	var i PayCycle
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.Status,
+		&i.ExecutedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const startPayCycle = `-- name: StartPayCycle :one
+UPDATE public.pay_cycles
+SET status = 'processing',
+    updated_at = NOW()
+WHERE id = $1
+AND user_id = $2
+AND status = 'pending'
+RETURNING id, user_id, period_start, period_end, status, executed_at, created_at, updated_at
+`
+
+type StartPayCycleParams struct {
+	ID     pgtype.UUID `json:"id"`
+	UserID pgtype.UUID `json:"user_id"`
+}
+
+func (q *Queries) StartPayCycle(ctx context.Context, arg StartPayCycleParams) (PayCycle, error) {
+	row := q.db.QueryRow(ctx, startPayCycle, arg.ID, arg.UserID)
 	var i PayCycle
 	err := row.Scan(
 		&i.ID,
