@@ -36,7 +36,7 @@ func TestSalaryExecutionIntegration(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(
 		context.Background(),
-		120*time.Second,
+		240*time.Second,
 	)
 	defer cancel()
 
@@ -426,6 +426,11 @@ func TestSalaryExecutionIntegration(t *testing.T) {
 	}
 
 	t.Log("PASS: Second execution in same cycle rejected")
+
+	testBeneficiaryReservation(
+		t, ctx, tx, userID,
+		collectionID, available, savings,
+	)
 
 	if _, err := tx.Exec(ctx,
 		"SET CONSTRAINTS ALL IMMEDIATE",
