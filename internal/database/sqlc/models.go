@@ -242,4 +242,6 @@ type WebhookEvent struct {
 	ErrorMessage      pgtype.Text        `json:"error_message"`
 	ReceivedAt        pgtype.Timestamptz `json:"received_at"`
 	ProcessedAt       pgtype.Timestamptz `json:"processed_at"`
+	NextAttemptAt     pgtype.Timestamptz `json:"next_attempt_at"`
+	LeaseExpiresAt    pgtype.Timestamptz `json:"lease_expires_at"`
 }
