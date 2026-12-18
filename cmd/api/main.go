@@ -21,6 +21,7 @@ import (
 	"paysplit/internal/services/salaryexecution"
 	"paysplit/internal/services/splitrule"
 	"paysplit/internal/services/wallet"
+	"paysplit/internal/services/webhook"
 
 	"github.com/gin-gonic/gin"
 )
@@ -200,6 +201,44 @@ func main() {
 	)
 
 	salaryExecutionHandler.Register(incomeRoutes)
+
+	var squadWebhookService *webhook.Service
+
+	if os.Getenv("ENABLE_SQUAD_WEBHOOKS") == "1" {
+
+		if os.Getenv("SQUAD_MODE") != "sandbox" ||
+			os.Getenv("SQUAD_WEBHOOK_VERSION") != "v2" {
+
+			log.Println(
+				"Squad webhook disabled: unsupported configuration",
+			)
+
+		} else {
+
+			authenticate, err := webhook.NewSquadV2Authenticator(
+				os.Getenv("SQUAD_SECRET_KEY"),
+			)
+
+			if err != nil {
+				log.Println(
+					"Squad webhook disabled: invalid sandbox credentials",
+				)
+			} else {
+				squadWebhookService = webhook.NewService(
+					sqlc.New(db),
+					authenticate,
+				)
+			}
+		}
+	}
+
+	squadWebhookHandler := handlers.NewSquadWebhookHandler(
+		squadWebhookService,
+		squadWebhookService != nil,
+	)
+
+	api.POST("/webhooks/squad", squadWebhookHandler.Receive)
+
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           router,
