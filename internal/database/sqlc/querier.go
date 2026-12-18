@@ -16,6 +16,7 @@ type Querier interface {
 	ArchiveSavingsWallet(ctx context.Context, arg ArchiveSavingsWalletParams) (Wallet, error)
 	CompleteWalletOnlyPayCycle(ctx context.Context, arg CompleteWalletOnlyPayCycleParams) (PayCycle, error)
 	CompleteWalletOnlySplitExecution(ctx context.Context, arg CompleteWalletOnlySplitExecutionParams) (SplitExecution, error)
+	ConfirmPendingSandboxIncomeEvent(ctx context.Context, arg ConfirmPendingSandboxIncomeEventParams) (IncomeEvent, error)
 	CountVerifiedKYCChecks(ctx context.Context, arg CountVerifiedKYCChecksParams) (int64, error)
 	CreateBeneficiary(ctx context.Context, arg CreateBeneficiaryParams) (Beneficiary, error)
 	CreateCollectionAccount(ctx context.Context, arg CreateCollectionAccountParams) (CollectionAccount, error)
