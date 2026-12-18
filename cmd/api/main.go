@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"os"
 	"time"
 
 	"paysplit/internal/config"
@@ -17,6 +18,7 @@ import (
 	"paysplit/internal/services/beneficiary"
 	"paysplit/internal/services/collectionaccount"
 	"paysplit/internal/services/kyc"
+	"paysplit/internal/services/salaryexecution"
 	"paysplit/internal/services/splitrule"
 	"paysplit/internal/services/wallet"
 
@@ -179,6 +181,25 @@ func main() {
 	)
 
 	collectionAccountHandler.Register(collectionAccountRoutes)
+
+	salaryExecutionService := salaryexecution.NewService(db)
+
+	salaryExecutionHandler := handlers.NewSalaryExecutionHandler(
+		salaryExecutionService,
+		os.Getenv("ENABLE_SANDBOX_SALARY_EXECUTION") == "1",
+	)
+
+	incomeRoutes := api.Group("/income-events")
+
+	incomeRoutes.Use(
+		middleware.RequireAuth(authService),
+	)
+
+	incomeRoutes.Use(
+		middleware.EnsureProfile(sqlc.New(db)),
+	)
+
+	salaryExecutionHandler.Register(incomeRoutes)
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           router,
