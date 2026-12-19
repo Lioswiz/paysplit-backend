@@ -6,6 +6,20 @@ import (
 	"net/url"
 )
 
+var (
+	ErrVirtualLookupMissing = errors.New(
+		"virtual account transaction not found",
+	)
+
+	ErrVirtualLookupAmbiguous = errors.New(
+		"ambiguous virtual account transaction",
+	)
+
+	ErrVirtualLookupInvalid = errors.New(
+		"invalid virtual account transaction",
+	)
+)
+
 type transactionSearchResult struct {
 	Count int           `json:"count"`
 	Rows  []Transaction `json:"rows"`
@@ -21,6 +35,7 @@ func validReference(value string) bool {
 			!(c >= 'A' && c <= 'Z') &&
 			!(c >= '0' && c <= '9') &&
 			c != '-' && c != '_' {
+
 			return false
 		}
 	}
@@ -28,38 +43,37 @@ func validReference(value string) bool {
 	return true
 }
 
-func (c *Client) VerifyVirtualAccountTransaction(
-	ctx context.Context,
-	reference string,
-	customerIdentifier string,
+func validLookupAccountNumber(
 	accountNumber string,
-) (Transaction, error) {
-	var empty Transaction
-
-	if !validReference(reference) {
-		return empty, errors.New(
-			"invalid transaction reference",
-		)
-	}
-
-	if !validIdentifier(customerIdentifier) {
-		return empty, errors.New(
-			"invalid customer identifier",
-		)
-	}
+) bool {
 
 	if len(accountNumber) != 10 {
-		return empty, errors.New(
-			"invalid virtual account number",
-		)
+		return false
 	}
 
 	for _, digit := range accountNumber {
 		if digit < '0' || digit > '9' {
-			return empty, errors.New(
-				"invalid virtual account number",
-			)
+			return false
 		}
+	}
+
+	return true
+}
+
+// LookupIncomingVirtualAccountTransaction retrieves a
+// transaction using the authenticated merchant API.
+//
+// A successful lookup does not authorize wallet credits.
+// Account ownership and settlement must be verified separately.
+func (c *Client) LookupIncomingVirtualAccountTransaction(
+	ctx context.Context,
+	reference string,
+) (Transaction, error) {
+
+	var empty Transaction
+
+	if c == nil || !validReference(reference) {
+		return empty, ErrVirtualLookupInvalid
 	}
 
 	params := url.Values{}
@@ -78,18 +92,64 @@ func (c *Client) VerifyVirtualAccountTransaction(
 		return empty, err
 	}
 
+	if result.Count == 0 && len(result.Rows) == 0 {
+		return empty, ErrVirtualLookupMissing
+	}
+
 	if result.Count != 1 || len(result.Rows) != 1 {
-		return empty, errors.New(
-			"transaction reference is missing or ambiguous",
-		)
+		return empty, ErrVirtualLookupAmbiguous
 	}
 
 	txn := result.Rows[0]
 
-	if txn.Reference != reference {
+	if txn.Reference != reference ||
+		!validIdentifier(txn.Customer.Identifier) ||
+		!validLookupAccountNumber(
+			txn.VirtualAccountNumber,
+		) ||
+		txn.Currency != "NGN" ||
+		txn.TransactionIndicator != "C" {
+
+		return empty, ErrVirtualLookupInvalid
+	}
+
+	return txn, nil
+}
+
+func (c *Client) VerifyVirtualAccountTransaction(
+	ctx context.Context,
+	reference string,
+	customerIdentifier string,
+	accountNumber string,
+) (Transaction, error) {
+
+	var empty Transaction
+
+	if !validReference(reference) {
 		return empty, errors.New(
-			"transaction reference mismatch",
+			"invalid transaction reference",
 		)
+	}
+
+	if !validIdentifier(customerIdentifier) {
+		return empty, errors.New(
+			"invalid customer identifier",
+		)
+	}
+
+	if !validLookupAccountNumber(accountNumber) {
+		return empty, errors.New(
+			"invalid virtual account number",
+		)
+	}
+
+	txn, err := c.LookupIncomingVirtualAccountTransaction(
+		ctx,
+		reference,
+	)
+
+	if err != nil {
+		return empty, err
 	}
 
 	if txn.Customer.Identifier != customerIdentifier {
@@ -101,18 +161,6 @@ func (c *Client) VerifyVirtualAccountTransaction(
 	if txn.VirtualAccountNumber != accountNumber {
 		return empty, errors.New(
 			"transaction account mismatch",
-		)
-	}
-
-	if txn.Currency != "NGN" {
-		return empty, errors.New(
-			"unsupported transaction currency",
-		)
-	}
-
-	if txn.TransactionIndicator != "C" {
-		return empty, errors.New(
-			"transaction is not an incoming credit",
 		)
 	}
 

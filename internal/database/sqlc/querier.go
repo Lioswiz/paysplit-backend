@@ -41,6 +41,7 @@ type Querier interface {
 	ExpireAbandonedKYCSessions(ctx context.Context, arg ExpireAbandonedKYCSessionsParams) error
 	ExpireExhaustedWebhookClaims(ctx context.Context, provider string) (int64, error)
 	FailWebhookClaim(ctx context.Context, arg FailWebhookClaimParams) (WebhookEvent, error)
+	FindActiveSquadCollectionAccounts(ctx context.Context, arg FindActiveSquadCollectionAccountsParams) ([]CollectionAccount, error)
 	GetActivePercentageTotal(ctx context.Context, userID pgtype.UUID) (int64, error)
 	GetCollectionAccountByBankDetails(ctx context.Context, arg GetCollectionAccountByBankDetailsParams) (CollectionAccount, error)
 	GetCollectionAccountByProviderReference(ctx context.Context, arg GetCollectionAccountByProviderReferenceParams) (CollectionAccount, error)
