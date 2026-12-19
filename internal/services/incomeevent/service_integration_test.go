@@ -266,6 +266,14 @@ func TestIncomeDatabaseIntegration(t *testing.T) {
 
 	t.Log("PASS: Exactly one income record exists")
 
+	testAtomicSquadIngestion(
+		t,
+		ctx,
+		tx,
+		account,
+		req,
+	)
+
 	testIncomeSettlementIntegration(
 		t,
 		ctx,
@@ -290,6 +298,20 @@ func TestIncomeDatabaseIntegration(t *testing.T) {
 	if !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal("Test income rollback verification failed")
 	}
+
+	_, err = db.New(pool).GetIncomeEventByProviderReference(
+		ctx,
+		db.GetIncomeEventByProviderReferenceParams{
+			Provider:          "squad",
+			ProviderReference: req.ProviderReference + "-ATOMIC",
+		},
+	)
+
+	if !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("Atomic ingestion rollback verification failed")
+	}
+
+	t.Log("PASS: Atomic ingestion fixtures rolled back successfully")
 
 	t.Log("PASS: Test data rolled back successfully")
 }
