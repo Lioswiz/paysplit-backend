@@ -653,6 +653,18 @@ func TestAutomaticSalaryDatabaseIntegration(t *testing.T) {
 
 	t.Log("PASS: Wallet-only salary cycle completed")
 
+	testAutomaticBeneficiaryDistribution(
+		t,
+		ctx,
+		tx,
+		userID,
+		collectionID,
+		savingsLedger,
+		availableLedger,
+		balance,
+		txn,
+	)
+
 	if _, err := tx.Exec(
 		ctx,
 		"SET CONSTRAINTS ALL IMMEDIATE",
