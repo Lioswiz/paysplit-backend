@@ -17,7 +17,12 @@ WITH candidate AS (
     FROM public.webhook_events AS e
     WHERE e.provider = $1
     AND e.signature_verified = TRUE
-    AND e.attempts < 12
+    AND (e.attempts - e.settlement_deferrals) < 12
+    AND e.reconciliation_required = FALSE
+    AND (
+        e.settlement_deadline IS NULL
+        OR e.settlement_deadline > NOW()
+    )
     AND e.processed_at IS NULL
     AND (
         (
@@ -42,7 +47,7 @@ SET status = 'processing',
     error_message = NULL
 FROM candidate
 WHERE w.id = candidate.id
-RETURNING w.id, w.provider, w.event_type, w.event_reference, w.payload, w.signature_verified, w.status, w.attempts, w.error_message, w.received_at, w.processed_at, w.next_attempt_at, w.lease_expires_at
+RETURNING w.id, w.provider, w.event_type, w.event_reference, w.payload, w.signature_verified, w.status, w.attempts, w.error_message, w.received_at, w.processed_at, w.next_attempt_at, w.lease_expires_at, w.settlement_deferrals, w.settlement_deadline, w.reconciliation_required
 `
 
 func (q *Queries) ClaimNextAuthenticatedWebhook(ctx context.Context, provider string) (WebhookEvent, error) {
@@ -62,6 +67,9 @@ func (q *Queries) ClaimNextAuthenticatedWebhook(ctx context.Context, provider st
 		&i.ProcessedAt,
 		&i.NextAttemptAt,
 		&i.LeaseExpiresAt,
+		&i.SettlementDeferrals,
+		&i.SettlementDeadline,
+		&i.ReconciliationRequired,
 	)
 	return i, err
 }
@@ -79,7 +87,7 @@ AND status = 'processing'
 AND attempts = $3
 AND lease_expires_at > NOW()
 AND processed_at IS NULL
-RETURNING id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at
+RETURNING id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at, settlement_deferrals, settlement_deadline, reconciliation_required
 `
 
 type CompleteWebhookClaimParams struct {
@@ -105,6 +113,9 @@ func (q *Queries) CompleteWebhookClaim(ctx context.Context, arg CompleteWebhookC
 		&i.ProcessedAt,
 		&i.NextAttemptAt,
 		&i.LeaseExpiresAt,
+		&i.SettlementDeferrals,
+		&i.SettlementDeadline,
+		&i.ReconciliationRequired,
 	)
 	return i, err
 }
@@ -116,7 +127,7 @@ SET status = 'failed',
     error_message = 'attempt_limit_reached'
 WHERE provider = $1
 AND signature_verified = TRUE
-AND attempts >= 12
+AND (attempts - settlement_deferrals) >= 12
 AND processed_at IS NULL
 AND (
     status = 'pending'
@@ -147,7 +158,7 @@ AND status = 'processing'
 AND attempts = $3
 AND lease_expires_at > NOW()
 AND processed_at IS NULL
-RETURNING id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at
+RETURNING id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at, settlement_deferrals, settlement_deadline, reconciliation_required
 `
 
 type FailWebhookClaimParams struct {
@@ -173,6 +184,9 @@ func (q *Queries) FailWebhookClaim(ctx context.Context, arg FailWebhookClaimPara
 		&i.ProcessedAt,
 		&i.NextAttemptAt,
 		&i.LeaseExpiresAt,
+		&i.SettlementDeferrals,
+		&i.SettlementDeadline,
+		&i.ReconciliationRequired,
 	)
 	return i, err
 }
@@ -180,13 +194,13 @@ func (q *Queries) FailWebhookClaim(ctx context.Context, arg FailWebhookClaimPara
 const retryWebhookClaim = `-- name: RetryWebhookClaim :one
 UPDATE public.webhook_events
 SET status = CASE
-        WHEN attempts >= 12 THEN 'failed'
+        WHEN (attempts - settlement_deferrals) >= 12 THEN 'failed'
         ELSE 'pending'
     END,
     next_attempt_at = NOW() + INTERVAL '5 minutes',
     lease_expires_at = NULL,
     error_message = CASE
-        WHEN attempts >= 12 THEN 'attempt_limit_reached'
+        WHEN (attempts - settlement_deferrals) >= 12 THEN 'attempt_limit_reached'
         ELSE 'retryable_processing_failure'
     END
 WHERE id = $1
@@ -196,7 +210,7 @@ AND status = 'processing'
 AND attempts = $3
 AND lease_expires_at > NOW()
 AND processed_at IS NULL
-RETURNING id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at
+RETURNING id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at, settlement_deferrals, settlement_deadline, reconciliation_required
 `
 
 type RetryWebhookClaimParams struct {
@@ -222,6 +236,9 @@ func (q *Queries) RetryWebhookClaim(ctx context.Context, arg RetryWebhookClaimPa
 		&i.ProcessedAt,
 		&i.NextAttemptAt,
 		&i.LeaseExpiresAt,
+		&i.SettlementDeferrals,
+		&i.SettlementDeadline,
+		&i.ReconciliationRequired,
 	)
 	return i, err
 }

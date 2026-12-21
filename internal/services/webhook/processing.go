@@ -36,6 +36,8 @@ type ProcessFunc func(
 ) error
 
 type processingStore interface {
+	settlementRecoveryStore
+
 	ClaimNextAuthenticatedWebhook(
 		context.Context,
 		string,
@@ -102,7 +104,9 @@ func validProcessingClaim(
 		event.Provider == provider &&
 		event.Status == "processing" &&
 		event.Attempts > 0 &&
-		event.Attempts <= maxProcessingAttempts &&
+		validSettlementRecoveryState(event) &&
+		processingAttempts(event) > 0 &&
+		processingAttempts(event) <= maxProcessingAttempts &&
 		event.LeaseExpiresAt.Valid &&
 		!event.ProcessedAt.Valid
 }
@@ -150,7 +154,16 @@ func (p *Processor) ProcessNext(
 		return empty, ErrProcessingUnavailable
 	}
 
-	_, err := p.store.ExpireExhaustedWebhookClaims(
+	_, err := p.store.ExpireWebhookSettlementDeadlines(
+		ctx,
+		p.provider,
+	)
+
+	if err != nil {
+		return empty, err
+	}
+
+	_, err = p.store.ExpireExhaustedWebhookClaims(
 		ctx,
 		p.provider,
 	)
@@ -259,11 +272,53 @@ func (p *Processor) ProcessNext(
 			},
 		)
 
+	case requiresSettlementReconciliation(processingErr):
+
+		expectedStatus = "failed"
+
+		updated, err = p.store.RequireWebhookReconciliation(
+			ctx,
+			db.RequireWebhookReconciliationParams{
+				EventID:      event.ID,
+				Provider:     event.Provider,
+				ClaimAttempt: event.Attempts,
+			},
+		)
+
+		if err == nil &&
+			!validReconciliationResult(event, updated) {
+
+			return result, ErrInvalidRecord
+		}
+
+	case isSettlementPending(processingErr):
+
+		updated, err = p.store.DeferWebhookSettlement(
+			ctx,
+			db.DeferWebhookSettlementParams{
+				EventID:      event.ID,
+				Provider:     event.Provider,
+				ClaimAttempt: event.Attempts,
+			},
+		)
+
+		if err == nil {
+			if !validSettlementDeferral(event, updated) {
+				return result, ErrInvalidRecord
+			}
+
+			if updated.ReconciliationRequired {
+				expectedStatus = "failed"
+			} else {
+				expectedStatus = "pending"
+			}
+		}
+
 	default:
 
 		expectedStatus = "pending"
 
-		if event.Attempts >= maxProcessingAttempts {
+		if processingAttempts(event) >= maxProcessingAttempts {
 			expectedStatus = "failed"
 		}
 

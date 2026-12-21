@@ -4,7 +4,12 @@ WITH candidate AS (
     FROM public.webhook_events AS e
     WHERE e.provider = sqlc.arg(provider)
     AND e.signature_verified = TRUE
-    AND e.attempts < 12
+    AND (e.attempts - e.settlement_deferrals) < 12
+    AND e.reconciliation_required = FALSE
+    AND (
+        e.settlement_deadline IS NULL
+        OR e.settlement_deadline > NOW()
+    )
     AND e.processed_at IS NULL
     AND (
         (
@@ -49,13 +54,13 @@ RETURNING *;
 -- name: RetryWebhookClaim :one
 UPDATE public.webhook_events
 SET status = CASE
-        WHEN attempts >= 12 THEN 'failed'
+        WHEN (attempts - settlement_deferrals) >= 12 THEN 'failed'
         ELSE 'pending'
     END,
     next_attempt_at = NOW() + INTERVAL '5 minutes',
     lease_expires_at = NULL,
     error_message = CASE
-        WHEN attempts >= 12 THEN 'attempt_limit_reached'
+        WHEN (attempts - settlement_deferrals) >= 12 THEN 'attempt_limit_reached'
         ELSE 'retryable_processing_failure'
     END
 WHERE id = sqlc.arg(event_id)
@@ -88,7 +93,7 @@ SET status = 'failed',
     error_message = 'attempt_limit_reached'
 WHERE provider = $1
 AND signature_verified = TRUE
-AND attempts >= 12
+AND (attempts - settlement_deferrals) >= 12
 AND processed_at IS NULL
 AND (
     status = 'pending'
@@ -97,4 +102,3 @@ AND (
         AND lease_expires_at <= NOW()
     )
 );
-
