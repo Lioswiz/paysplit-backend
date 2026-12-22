@@ -38,10 +38,7 @@ func ValidateSettlementEvidence(
 		return SettlementEvidence{}, ErrInvalidSettlement
 	}
 
-	if settlementDate == nil || *settlementDate == "" {
-		return SettlementEvidence{}, ErrSettlementPending
-	}
-
+	// Require explicit non-frozen evidence before scheduling settlement retries.
 	switch string(bytes.TrimSpace(frozen)) {
 	case "true":
 		return SettlementEvidence{}, ErrFrozenPayment
@@ -49,6 +46,10 @@ func ValidateSettlementEvidence(
 		// Explicit non-frozen state.
 	default:
 		return SettlementEvidence{}, ErrSettlementUncertain
+	}
+
+	if settlementDate == nil || *settlementDate == "" {
+		return SettlementEvidence{}, ErrSettlementPending
 	}
 
 	receivedAt, err := time.Parse(
