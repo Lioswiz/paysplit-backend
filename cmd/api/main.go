@@ -156,6 +156,11 @@ func main() {
 	beneficiaryRoutes.Use(middleware.EnsureProfile(sqlc.New(db)))
 	beneficiaryHandler.Register(beneficiaryRoutes)
 
+	registerBeneficiaryVerification(
+		beneficiaryRoutes,
+		db,
+	)
+
 	splitRuleService := splitrule.NewService(db)
 	splitRuleHandler := handlers.NewSplitRuleHandler(splitRuleService)
 
