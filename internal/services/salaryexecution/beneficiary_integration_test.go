@@ -46,13 +46,13 @@ func testBeneficiaryReservation(
             $1,
             'Integration Test Beneficiary',
             'Integration Test Bank',
-            '000',
+            '100004',
             'TEST ONLY',
             lpad(
                 floor(random()*10000000000)::bigint::text,
                 10, '0'
             ),
-            'integration-test',
+            'squad',
             FALSE,
             'active'
         )
@@ -130,7 +130,7 @@ func testBeneficiaryReservation(
         VALUES (
             $1,
             $2,
-            'integration-test',
+            'squad',
             gen_random_uuid()::text,
             60010000,
             10000,
@@ -265,12 +265,153 @@ func testBeneficiaryReservation(
             recipient_code = gen_random_uuid()::text
         WHERE id = $1
         AND user_id = $2
-        AND provider = 'integration-test'
+        AND provider = 'squad'
     `, beneficiaryID, userID)
 
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// Confirm that invalid stored financial prerequisites
+	// prevent beneficiary fund reservation.
+	rejectInvalidDestination := func(
+		label string,
+		statement string,
+	) {
+		t.Helper()
+
+		nested, err := tx.Begin(ctx)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		defer func() {
+			_ = nested.Rollback(ctx)
+		}()
+
+		tag, err := nested.Exec(
+			ctx,
+			statement,
+			beneficiaryID,
+			userID,
+		)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if tag.RowsAffected() != 1 {
+			t.Fatal("Synthetic beneficiary update failed")
+		}
+
+		_, executionErr := executeInTx(
+			ctx,
+			nested,
+			userID,
+			incomeID,
+			"manual",
+		)
+
+		if !errors.Is(
+			executionErr,
+			ErrDestinationUnavailable,
+		) {
+			t.Fatalf(
+				"%s: unexpected execution result: %v",
+				label,
+				executionErr,
+			)
+		}
+
+		var executionCount int
+
+		err = nested.QueryRow(ctx, `
+            SELECT COUNT(*)
+            FROM public.split_executions
+            WHERE user_id = $1
+            AND income_event_id = $2
+        `, userID, incomeID).Scan(&executionCount)
+
+		if err != nil || executionCount != 0 {
+			t.Fatal("Rejected destination created an execution")
+		}
+
+		var transferCount int
+
+		err = nested.QueryRow(ctx, `
+            SELECT COUNT(*)
+            FROM public.transfers
+            WHERE user_id = $1
+            AND beneficiary_id = $2
+        `, userID, beneficiaryID).Scan(&transferCount)
+
+		if err != nil || transferCount != 0 {
+			t.Fatal("Rejected destination created a transfer")
+		}
+
+		var ledgerCount int
+
+		err = nested.QueryRow(ctx, `
+            SELECT COUNT(*)
+            FROM public.ledger_transactions
+            WHERE reference = $1
+        `, "salary:"+uuidString(incomeID)).Scan(&ledgerCount)
+
+		if err != nil || ledgerCount != 0 {
+			t.Fatal("Rejected destination created a ledger posting")
+		}
+
+		if err := nested.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		if balance(available) != availableBefore ||
+			balance(savings) != savingsBefore ||
+			reserveBalance() != reserveBefore {
+			t.Fatal("Rejected destination changed balances")
+		}
+
+		t.Logf("PASS: %s", label)
+	}
+
+	rejectInvalidDestination(
+		"Three-digit beneficiary bank code rejected",
+		`
+        UPDATE public.beneficiaries
+        SET bank_code = '057'
+        WHERE id = $1 AND user_id = $2
+        `,
+	)
+
+	rejectInvalidDestination(
+		"Invalid beneficiary account name rejected",
+		`
+        UPDATE public.beneficiaries
+        SET account_name = '123456'
+        WHERE id = $1 AND user_id = $2
+        `,
+	)
+
+	rejectInvalidDestination(
+		"Malformed recipient code rejected",
+		`
+        UPDATE public.beneficiaries
+        SET recipient_code = 'invalid recipient'
+        WHERE id = $1 AND user_id = $2
+        `,
+	)
+
+	rejectInvalidDestination(
+		"Unsupported beneficiary provider rejected",
+		`
+        UPDATE public.beneficiaries
+        SET provider = 'unsupported'
+        WHERE id = $1 AND user_id = $2
+        `,
+	)
+
+	t.Log("PASS: Invalid destinations produced no transfers or ledger postings")
 
 	result, err := executeInTx(
 		ctx,
@@ -361,7 +502,7 @@ func testBeneficiaryReservation(
 
 		if amount != 10000000 ||
 			status != "pending" ||
-			provider != "integration-test" ||
+			provider != "squad" ||
 			environment != "sandbox" ||
 			recipient != beneficiaryID ||
 			providerReference.Valid {

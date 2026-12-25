@@ -37,12 +37,12 @@ var (
 	)
 )
 
-// validatePaymentPrerequisites checks stored beneficiary fields.
+// ValidatePaymentPrerequisites checks stored beneficiary fields.
 //
 // A successful result does not authorize a transfer.
 // Verification evidence, environment, provider confirmation,
 // and transactional checks must be evaluated separately.
-func validatePaymentPrerequisites(
+func ValidatePaymentPrerequisites(
 	b db.Beneficiary,
 	ownerID pgtype.UUID,
 	beneficiaryID pgtype.UUID,

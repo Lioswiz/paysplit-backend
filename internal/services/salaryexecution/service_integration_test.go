@@ -116,10 +116,10 @@ func TestSalaryExecutionIntegration(t *testing.T) {
         )
         VALUES (
             $1,
-            'integration-test',
+            'squad',
             gen_random_uuid()::text,
             'Integration Test Bank',
-            '000',
+            '100004',
             'TEST ONLY',
             lpad(
                 floor(random()*10000000000)::bigint::text,
@@ -276,7 +276,7 @@ func TestSalaryExecutionIntegration(t *testing.T) {
                 received_at, settled_at
             )
             VALUES (
-                $1, $2, 'integration-test',
+                $1, $2, 'squad',
                 gen_random_uuid()::text,
                 $3::bigint + 10000, 10000,
                 $3, 'NGN', $4, 'sandbox',
