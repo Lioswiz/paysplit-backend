@@ -690,6 +690,299 @@ func TestBeneficiaryVerificationSchemaIntegration(t *testing.T) {
 
 	t.Log("PASS: Stored verification evidence protected from rollback")
 
+	// Validate the attempt ordering migration in isolation.
+	orderingMigration, err := os.ReadFile(
+		"../../../db/migrations/20261225083908_add_verification_attempt_order.sql",
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	orderingUp, orderingDown, orderingOK := strings.Cut(
+		strings.ReplaceAll(string(orderingMigration), "\r\n", "\n"),
+		"-- +goose Down",
+	)
+
+	if !orderingOK ||
+		!strings.Contains(orderingUp, "-- +goose Up") {
+		t.Fatal("Invalid attempt ordering migration structure")
+	}
+
+	orderingUp = strings.ReplaceAll(
+		orderingUp, "public.", quotedSchema+".",
+	)
+
+	orderingDown = strings.ReplaceAll(
+		orderingDown, "public.", quotedSchema+".",
+	)
+
+	exec(orderingUp)
+
+	t.Log("PASS: Attempt ordering migration applied")
+
+	var legacyOrderingCount int
+
+	err = tx.QueryRow(ctx, `
+        SELECT COUNT(*)
+        FROM beneficiary_verifications
+        WHERE attempt_order IS NULL
+    `).Scan(&legacyOrderingCount)
+
+	if err != nil || legacyOrderingCount != 4 {
+		t.Fatal("Legacy verification ordering was fabricated")
+	}
+
+	t.Log("PASS: Legacy records preserved without fabricated ordering")
+
+	// Finish the existing synthetic pending request.
+	exec(`
+        UPDATE beneficiary_verifications
+        SET status = 'failed',
+            failure_reason = 'provider_unavailable',
+            updated_at = NOW()
+        WHERE status = 'pending'
+    `)
+
+	orderedRequestOne := strings.Replace(
+		pending,
+		"00000000-0000-4000-8000-000000000003",
+		"00000000-0000-4000-8000-000000000007",
+		1,
+	)
+
+	exec(orderedRequestOne)
+
+	var firstOrder int64
+
+	err = tx.QueryRow(ctx, `
+        SELECT attempt_order
+        FROM beneficiary_verifications
+        WHERE request_id =
+            '00000000-0000-4000-8000-000000000007'
+    `).Scan(&firstOrder)
+
+	if err != nil || firstOrder <= 0 {
+		t.Fatal("Automatic attempt ordering failed")
+	}
+
+	t.Log("PASS: Automatic positive attempt order generated")
+
+	exec(`
+        UPDATE beneficiary_verifications
+        SET status = 'failed',
+            failure_reason = 'provider_unavailable',
+            updated_at = NOW()
+        WHERE status = 'pending'
+    `)
+
+	orderedRequestTwo := strings.Replace(
+		pending,
+		"00000000-0000-4000-8000-000000000003",
+		"00000000-0000-4000-8000-000000000008",
+		1,
+	)
+
+	exec(orderedRequestTwo)
+
+	var secondOrder int64
+
+	err = tx.QueryRow(ctx, `
+        SELECT attempt_order
+        FROM beneficiary_verifications
+        WHERE request_id =
+            '00000000-0000-4000-8000-000000000008'
+    `).Scan(&secondOrder)
+
+	if err != nil || secondOrder <= firstOrder {
+		t.Fatal("Attempt ordering did not increase")
+	}
+
+	t.Log("PASS: New verification received higher attempt order")
+
+	expectError(
+		"Zero attempt order rejected",
+		`
+        UPDATE beneficiary_verifications
+        SET attempt_order = 0
+        WHERE status = 'pending'
+        `,
+		"23514",
+		"chk_verification_attempt_order",
+	)
+
+	expectError(
+		"Negative attempt order rejected",
+		`
+        UPDATE beneficiary_verifications
+        SET attempt_order = -1
+        WHERE status = 'pending'
+        `,
+		"23514",
+		"chk_verification_attempt_order",
+	)
+
+	expectError(
+		"Duplicate attempt order rejected",
+		`
+        UPDATE beneficiary_verifications
+        SET attempt_order = (
+            SELECT attempt_order
+            FROM beneficiary_verifications
+            WHERE request_id =
+                '00000000-0000-4000-8000-000000000007'
+        )
+        WHERE request_id =
+            '00000000-0000-4000-8000-000000000008'
+        `,
+		"23505",
+		"uq_verification_attempt_order",
+	)
+
+	// Ensure ordering remains reliable when timestamps are identical.
+	var latestRequest string
+
+	err = tx.QueryRow(ctx, `
+        SELECT request_id::text
+        FROM beneficiary_verifications
+        WHERE attempt_order IS NOT NULL
+        ORDER BY attempt_order DESC
+        LIMIT 1
+    `).Scan(&latestRequest)
+
+	if err != nil ||
+		latestRequest != "00000000-0000-4000-8000-000000000008" {
+		t.Fatal("Latest verification attempt selection failed")
+	}
+
+	var identicalTimestamps bool
+
+	err = tx.QueryRow(ctx, `
+        SELECT COUNT(DISTINCT created_at) = 1
+        FROM beneficiary_verifications
+        WHERE attempt_order IS NOT NULL
+    `).Scan(&identicalTimestamps)
+
+	if err != nil || !identicalTimestamps {
+		t.Fatal("Expected identical synthetic creation timestamps")
+	}
+
+	t.Log("PASS: Latest attempt selected despite identical timestamps")
+
+	// Direct client roles must not control the sequence.
+	var anonymousSequenceAccess bool
+	var authenticatedSequenceAccess bool
+
+	err = tx.QueryRow(ctx, `
+        SELECT
+            has_sequence_privilege(
+                'anon', c.oid, 'USAGE, SELECT, UPDATE'
+            ),
+            has_sequence_privilege(
+                'authenticated', c.oid, 'USAGE, SELECT, UPDATE'
+            )
+        FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n
+            ON n.oid = c.relnamespace
+        WHERE n.nspname = $1
+        AND c.relname = 'beneficiary_verification_attempt_seq'
+        AND c.relkind = 'S'
+    `, schema).Scan(
+		&anonymousSequenceAccess,
+		&authenticatedSequenceAccess,
+	)
+
+	if err != nil ||
+		anonymousSequenceAccess ||
+		authenticatedSequenceAccess {
+		t.Fatal("Unexpected client sequence permissions")
+	}
+
+	t.Log("PASS: Direct client sequence access restricted")
+
+	// Rollback must refuse to remove recorded attempt ordering.
+	orderingSavepoint, err := tx.Begin(ctx)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, orderingRollbackErr := orderingSavepoint.Exec(
+		ctx, orderingDown,
+	)
+
+	if err := orderingSavepoint.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var orderingPgErr *pgconn.PgError
+
+	if !errors.As(orderingRollbackErr, &orderingPgErr) ||
+		orderingPgErr.Code != "P0001" ||
+		orderingPgErr.Message != "Cannot remove recorded verification attempt ordering" {
+		t.Fatal("Recorded attempt ordering was not protected")
+	}
+
+	t.Log("PASS: Recorded attempt ordering protected from rollback")
+
+	// Remove only the new synthetic records in the isolated schema.
+	exec(`
+        DELETE FROM beneficiary_verifications
+        WHERE request_id IN (
+            '00000000-0000-4000-8000-000000000007',
+            '00000000-0000-4000-8000-000000000008'
+        )
+    `)
+
+	exec(orderingDown)
+
+	var orderingColumnRemoved bool
+	var orderingSequenceRemoved bool
+
+	err = tx.QueryRow(ctx, `
+        SELECT
+            NOT EXISTS (
+                SELECT 1
+                FROM information_schema.columns
+                WHERE table_schema = $1
+                AND table_name = 'beneficiary_verifications'
+                AND column_name = 'attempt_order'
+            ),
+            NOT EXISTS (
+                SELECT 1
+                FROM pg_catalog.pg_class c
+                JOIN pg_catalog.pg_namespace n
+                    ON n.oid = c.relnamespace
+                WHERE n.nspname = $1
+                AND c.relname = 'beneficiary_verification_attempt_seq'
+            )
+    `, schema).Scan(
+		&orderingColumnRemoved,
+		&orderingSequenceRemoved,
+	)
+
+	if err != nil ||
+		!orderingColumnRemoved ||
+		!orderingSequenceRemoved {
+		t.Fatal("Attempt ordering migration rollback failed")
+	}
+
+	var preservedLegacyRecords int
+
+	err = tx.QueryRow(ctx, `
+        SELECT COUNT(*)
+        FROM beneficiary_verifications
+    `).Scan(&preservedLegacyRecords)
+
+	if err != nil || preservedLegacyRecords != 4 {
+		t.Fatal("Attempt ordering rollback damaged legacy history")
+	}
+
+	t.Log("PASS: Attempt ordering column removed safely")
+	t.Log("PASS: Owned sequence removed safely")
+	t.Log("PASS: Legacy verification history preserved")
+	t.Log("PASS: Attempt ordering migration rollback successful")
+
 	// Clear synthetic evidence only inside the isolated test schema.
 	exec(`
     UPDATE beneficiary_verifications

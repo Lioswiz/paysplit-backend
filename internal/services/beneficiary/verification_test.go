@@ -230,12 +230,7 @@ func TestVerificationBeneficiaryEligibility(t *testing.T) {
 				b.Status = "inactive"
 			},
 		},
-		{
-			"already_verified",
-			func(b *db.Beneficiary) {
-				b.IsVerified = true
-			},
-		},
+
 		{
 			"unsupported_provider",
 			func(b *db.Beneficiary) {
@@ -376,5 +371,33 @@ func TestVerificationFailureSanitization(t *testing.T) {
 				t.Fatal("Sensitive error information leaked")
 			}
 		})
+	}
+}
+
+func TestVerifiedBeneficiaryCanRenewVerification(t *testing.T) {
+	b := verificationTestBeneficiary()
+	b.IsVerified = true
+
+	if !validVerificationBeneficiary(b) {
+		t.Fatal("Verified beneficiary cannot renew verification")
+	}
+
+	result := compareVerificationAccount(
+		b,
+		squad.BankAccountLookup{
+			BankCode:      b.BankCode,
+			AccountNumber: b.AccountNumber,
+			AccountName:   b.AccountName,
+		},
+	)
+
+	if result.Status != "verified" {
+		t.Fatal("Valid renewal verification rejected")
+	}
+
+	b.Status = "archived"
+
+	if validVerificationBeneficiary(b) {
+		t.Fatal("Archived beneficiary allowed to renew verification")
 	}
 }

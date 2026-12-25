@@ -138,6 +138,17 @@ func TestBeneficiaryConcurrentClaims(t *testing.T) {
 
 	exec("verification evidence migration", evidenceUp)
 
+	orderingUp, _, orderingOK := strings.Cut(
+		read("20261225083908_add_verification_attempt_order.sql"),
+		"-- +goose Down",
+	)
+
+	if !orderingOK || !strings.Contains(orderingUp, "-- +goose Up") {
+		t.Fatal("Attempt ordering migration boundary missing")
+	}
+
+	exec("verification attempt ordering migration", orderingUp)
+
 	const owner = "00000000-0000-4000-8000-000000000001"
 	const a = "00000000-0000-4000-8000-000000000002"
 	const b = "00000000-0000-4000-8000-000000000003"

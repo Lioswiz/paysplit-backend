@@ -17,8 +17,8 @@ SET status = 'verified',
     details_fingerprint = $1::bytea,
     name_matched = TRUE,
     failure_reason = NULL,
-    verified_at = NOW(),
-    updated_at = NOW()
+    verified_at = statement_timestamp(),
+    updated_at = statement_timestamp()
 WHERE v.id = $2::uuid
 AND v.user_id = $3::uuid
 AND v.beneficiary_id = $4::uuid
@@ -27,7 +27,9 @@ AND v.provider = 'squad'
 AND v.environment = 'sandbox'
 AND v.status = 'pending'
 AND octet_length($1::bytea) = 32
-AND v.created_at > NOW() - INTERVAL '5 minutes'
+AND v.created_at <= statement_timestamp()
+AND v.updated_at <= statement_timestamp()
+AND v.created_at > statement_timestamp() - INTERVAL '5 minutes'
 AND EXISTS (
     SELECT 1
     FROM public.beneficiaries b
@@ -39,7 +41,7 @@ AND EXISTS (
     AND b.account_number = $7::text
     AND b.account_name = $8::text
 )
-RETURNING v.id, v.user_id, v.beneficiary_id, v.provider, v.environment, v.bank_code, v.request_id, v.status, v.name_matched, v.failure_reason, v.verified_at, v.created_at, v.updated_at, v.details_fingerprint
+RETURNING v.id, v.user_id, v.beneficiary_id, v.provider, v.environment, v.bank_code, v.request_id, v.status, v.name_matched, v.failure_reason, v.verified_at, v.created_at, v.updated_at, v.details_fingerprint, v.attempt_order
 `
 
 type CompleteBeneficiaryVerificationParams struct {
@@ -80,6 +82,7 @@ func (q *Queries) CompleteBeneficiaryVerification(ctx context.Context, arg Compl
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DetailsFingerprint,
+		&i.AttemptOrder,
 	)
 	return i, err
 }
@@ -92,7 +95,9 @@ INSERT INTO public.beneficiary_verifications (
     environment,
     bank_code,
     request_id,
-    status
+    status,
+    created_at,
+    updated_at
 )
 SELECT
     b.user_id,
@@ -101,16 +106,18 @@ SELECT
     'sandbox',
     b.bank_code,
     $1::uuid,
-    'pending'
+    'pending',
+    statement_timestamp(),
+    statement_timestamp()
 FROM public.beneficiaries b
 WHERE b.id = $2::uuid
 AND b.user_id = $3::uuid
 AND b.status = 'active'
 AND b.bank_code ~ '^[0-9]{6}$'
 AND b.account_number ~ '^[0-9]{10}$'
-AND b.is_verified = FALSE
+AND (b.provider IS NULL OR b.provider = 'squad')
 ON CONFLICT DO NOTHING
-RETURNING id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint
+RETURNING id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint, attempt_order
 `
 
 type CreateBeneficiaryVerificationParams struct {
@@ -137,6 +144,7 @@ func (q *Queries) CreateBeneficiaryVerification(ctx context.Context, arg CreateB
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DetailsFingerprint,
+		&i.AttemptOrder,
 	)
 	return i, err
 }
@@ -147,14 +155,16 @@ SET status = 'failed',
     name_matched = NULL,
     failure_reason = 'verification_expired',
     verified_at = NULL,
-    updated_at = NOW()
+    updated_at = statement_timestamp()
 WHERE user_id = $1::uuid
 AND beneficiary_id = $2::uuid
 AND provider = 'squad'
 AND environment = 'sandbox'
 AND status = 'pending'
-AND created_at <= NOW() - INTERVAL '5 minutes'
-RETURNING id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint
+AND isfinite(created_at)
+AND updated_at <= statement_timestamp()
+AND created_at <= statement_timestamp() - INTERVAL '5 minutes'
+RETURNING id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint, attempt_order
 `
 
 type ExpirePendingBeneficiaryVerificationParams struct {
@@ -180,6 +190,7 @@ func (q *Queries) ExpirePendingBeneficiaryVerification(ctx context.Context, arg 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DetailsFingerprint,
+		&i.AttemptOrder,
 	)
 	return i, err
 }
@@ -190,7 +201,7 @@ SET status = 'failed',
     name_matched = NULL,
     failure_reason = $1::text,
     verified_at = NULL,
-    updated_at = NOW()
+    updated_at = statement_timestamp()
 WHERE id = $2::uuid
 AND user_id = $3::uuid
 AND beneficiary_id = $4::uuid
@@ -198,7 +209,9 @@ AND request_id = $5::uuid
 AND provider = 'squad'
 AND environment = 'sandbox'
 AND status = 'pending'
-AND created_at > NOW() - INTERVAL '5 minutes'
+AND created_at <= statement_timestamp()
+AND updated_at <= statement_timestamp()
+AND created_at > statement_timestamp() - INTERVAL '5 minutes'
 AND $1::text IN (
     'invalid_bank_details',
     'account_mismatch',
@@ -208,7 +221,7 @@ AND $1::text IN (
     'request_timeout',
     'request_cancelled'
 )
-RETURNING id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint
+RETURNING id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint, attempt_order
 `
 
 type FailBeneficiaryVerificationParams struct {
@@ -243,12 +256,13 @@ func (q *Queries) FailBeneficiaryVerification(ctx context.Context, arg FailBenef
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DetailsFingerprint,
+		&i.AttemptOrder,
 	)
 	return i, err
 }
 
 const getBeneficiaryVerification = `-- name: GetBeneficiaryVerification :one
-SELECT id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint
+SELECT id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint, attempt_order
 FROM public.beneficiary_verifications
 WHERE id = $1::uuid
 AND user_id = $2::uuid
@@ -281,12 +295,13 @@ func (q *Queries) GetBeneficiaryVerification(ctx context.Context, arg GetBenefic
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DetailsFingerprint,
+		&i.AttemptOrder,
 	)
 	return i, err
 }
 
 const getBeneficiaryVerificationByRequest = `-- name: GetBeneficiaryVerificationByRequest :one
-SELECT id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint
+SELECT id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint, attempt_order
 FROM public.beneficiary_verifications
 WHERE request_id = $1::uuid
 AND user_id = $2::uuid
@@ -319,31 +334,41 @@ func (q *Queries) GetBeneficiaryVerificationByRequest(ctx context.Context, arg G
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DetailsFingerprint,
+		&i.AttemptOrder,
 	)
 	return i, err
 }
 
-const getLatestSuccessfulBeneficiaryVerification = `-- name: GetLatestSuccessfulBeneficiaryVerification :one
-SELECT id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint
-FROM public.beneficiary_verifications
-WHERE user_id = $1::uuid
-AND beneficiary_id = $2::uuid
-AND provider = 'squad'
-AND environment = 'sandbox'
-AND status = 'verified'
-AND name_matched IS TRUE
-AND verified_at IS NOT NULL
-ORDER BY verified_at DESC, id DESC
+const getBeneficiaryVerificationClock = `-- name: GetBeneficiaryVerificationClock :one
+SELECT statement_timestamp()::timestamptz AS current_time
+`
+
+func (q *Queries) GetBeneficiaryVerificationClock(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, getBeneficiaryVerificationClock)
+	var current_time pgtype.Timestamptz
+	err := row.Scan(&current_time)
+	return current_time, err
+}
+
+const getLatestBeneficiaryVerification = `-- name: GetLatestBeneficiaryVerification :one
+SELECT v.id, v.user_id, v.beneficiary_id, v.provider, v.environment, v.bank_code, v.request_id, v.status, v.name_matched, v.failure_reason, v.verified_at, v.created_at, v.updated_at, v.details_fingerprint, v.attempt_order
+FROM public.beneficiary_verifications AS v
+WHERE v.user_id = $1::uuid
+AND v.beneficiary_id = $2::uuid
+AND v.provider = 'squad'
+AND v.environment = 'sandbox'
+AND v.attempt_order IS NOT NULL
+ORDER BY v.attempt_order DESC
 LIMIT 1
 `
 
-type GetLatestSuccessfulBeneficiaryVerificationParams struct {
+type GetLatestBeneficiaryVerificationParams struct {
 	UserID        pgtype.UUID `json:"user_id"`
 	BeneficiaryID pgtype.UUID `json:"beneficiary_id"`
 }
 
-func (q *Queries) GetLatestSuccessfulBeneficiaryVerification(ctx context.Context, arg GetLatestSuccessfulBeneficiaryVerificationParams) (BeneficiaryVerification, error) {
-	row := q.db.QueryRow(ctx, getLatestSuccessfulBeneficiaryVerification, arg.UserID, arg.BeneficiaryID)
+func (q *Queries) GetLatestBeneficiaryVerification(ctx context.Context, arg GetLatestBeneficiaryVerificationParams) (BeneficiaryVerification, error) {
+	row := q.db.QueryRow(ctx, getLatestBeneficiaryVerification, arg.UserID, arg.BeneficiaryID)
 	var i BeneficiaryVerification
 	err := row.Scan(
 		&i.ID,
@@ -360,12 +385,13 @@ func (q *Queries) GetLatestSuccessfulBeneficiaryVerification(ctx context.Context
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DetailsFingerprint,
+		&i.AttemptOrder,
 	)
 	return i, err
 }
 
 const getPendingBeneficiaryVerification = `-- name: GetPendingBeneficiaryVerification :one
-SELECT id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint
+SELECT id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint, attempt_order
 FROM public.beneficiary_verifications
 WHERE user_id = $1::uuid
 AND beneficiary_id = $2::uuid
@@ -397,18 +423,19 @@ func (q *Queries) GetPendingBeneficiaryVerification(ctx context.Context, arg Get
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DetailsFingerprint,
+		&i.AttemptOrder,
 	)
 	return i, err
 }
 
 const listBeneficiaryVerificationHistory = `-- name: ListBeneficiaryVerificationHistory :many
-SELECT id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint
+SELECT id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint, attempt_order
 FROM public.beneficiary_verifications
 WHERE user_id = $1::uuid
 AND beneficiary_id = $2::uuid
 AND provider = 'squad'
 AND environment = 'sandbox'
-ORDER BY created_at DESC, id DESC
+ORDER BY attempt_order DESC NULLS LAST, created_at DESC, id DESC
 LIMIT 50
 `
 
@@ -441,6 +468,7 @@ func (q *Queries) ListBeneficiaryVerificationHistory(ctx context.Context, arg Li
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DetailsFingerprint,
+			&i.AttemptOrder,
 		); err != nil {
 			return nil, err
 		}
@@ -453,7 +481,7 @@ func (q *Queries) ListBeneficiaryVerificationHistory(ctx context.Context, arg Li
 }
 
 const lockBeneficiaryVerification = `-- name: LockBeneficiaryVerification :one
-SELECT id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint
+SELECT id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint, attempt_order
 FROM public.beneficiary_verifications
 WHERE id = $1::uuid
 AND user_id = $2::uuid
@@ -487,6 +515,7 @@ func (q *Queries) LockBeneficiaryVerification(ctx context.Context, arg LockBenef
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DetailsFingerprint,
+		&i.AttemptOrder,
 	)
 	return i, err
 }
@@ -497,7 +526,7 @@ SET status = 'mismatch',
     name_matched = FALSE,
     failure_reason = 'name_mismatch',
     verified_at = NULL,
-    updated_at = NOW()
+    updated_at = statement_timestamp()
 WHERE id = $1::uuid
 AND user_id = $2::uuid
 AND beneficiary_id = $3::uuid
@@ -505,8 +534,10 @@ AND request_id = $4::uuid
 AND provider = 'squad'
 AND environment = 'sandbox'
 AND status = 'pending'
-AND created_at > NOW() - INTERVAL '5 minutes'
-RETURNING id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint
+AND created_at <= statement_timestamp()
+AND updated_at <= statement_timestamp()
+AND created_at > statement_timestamp() - INTERVAL '5 minutes'
+RETURNING id, user_id, beneficiary_id, provider, environment, bank_code, request_id, status, name_matched, failure_reason, verified_at, created_at, updated_at, details_fingerprint, attempt_order
 `
 
 type RecordBeneficiaryVerificationMismatchParams struct {
@@ -539,6 +570,7 @@ func (q *Queries) RecordBeneficiaryVerificationMismatch(ctx context.Context, arg
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DetailsFingerprint,
+		&i.AttemptOrder,
 	)
 	return i, err
 }

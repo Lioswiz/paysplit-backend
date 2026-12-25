@@ -26,6 +26,11 @@ type verificationTestTx struct {
 
 func verificationTestSQL(query string) string {
 
+	// Permit only the exact read-only database clock query.
+	if strings.TrimSpace(query) == "-- name: GetBeneficiaryVerificationClock :one\nSELECT statement_timestamp()::timestamptz AS current_time" {
+		return query
+	}
+
 	query = strings.ReplaceAll(
 		query,
 		"public.beneficiary_verifications",
@@ -712,6 +717,368 @@ func TestBeneficiaryVerificationIntegration(t *testing.T) {
 
 	t.Log("PASS: Financial eligibility remains unchanged")
 	t.Log("PASS: No recipient code fabricated")
+
+	// Test renewal using synthetic beneficiary authorization.
+	execute(`
+        UPDATE pg_temp.beneficiaries
+        SET is_verified = TRUE,
+            provider = 'squad',
+            recipient_code = 'synthetic-renewal-recipient'
+    `)
+
+	renewalQueries := db.New(verificationTestTx{Tx: tx})
+
+	renewalDestination, err := renewalQueries.GetUserBeneficiary(
+		ctx,
+		db.GetUserBeneficiaryParams{
+			ID:     first.Verification.BeneficiaryID,
+			UserID: first.Verification.UserID,
+		},
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checkEvidence := func() error {
+		return ValidatePaymentEvidence(
+			ctx,
+			renewalQueries,
+			renewalDestination,
+			"squad",
+			"sandbox",
+		)
+	}
+
+	if err := checkEvidence(); err != nil {
+		t.Fatalf("Expected valid initial evidence: %v", err)
+	}
+
+	execute(`
+        UPDATE pg_temp.beneficiary_verifications
+        SET created_at = statement_timestamp() - INTERVAL '31 days',
+            verified_at = statement_timestamp() - INTERVAL '31 days',
+            updated_at = statement_timestamp() - INTERVAL '31 days'
+        WHERE status = 'verified'
+    `)
+
+	if err := checkEvidence(); !errors.Is(err, ErrBeneficiaryEvidence) {
+		t.Fatalf("Expired evidence was not rejected: %v", err)
+	}
+
+	t.Log("PASS: Expired verification evidence rejected")
+
+	before = provider.calls
+
+	replayedRenewal, err := service.Verify(
+		ctx, user, beneficiary, requestID(15),
+	)
+
+	if err != nil || !replayedRenewal.Replayed ||
+		provider.calls != before {
+		t.Fatal("Old verification request replay failed")
+	}
+
+	if err := checkEvidence(); !errors.Is(err, ErrBeneficiaryEvidence) {
+		t.Fatal("Replaying expired verification restored evidence")
+	}
+
+	t.Log("PASS: Old request replay cannot renew evidence")
+
+	previousAttempt, err := renewalQueries.GetLatestBeneficiaryVerification(
+		ctx,
+		db.GetLatestBeneficiaryVerificationParams{
+			UserID:        renewalDestination.UserID,
+			BeneficiaryID: renewalDestination.ID,
+		},
+	)
+
+	if err != nil || !previousAttempt.AttemptOrder.Valid {
+		t.Fatal("Previous verification ordering missing")
+	}
+
+	verify(16, "verified", "")
+
+	renewedAttempt, err := renewalQueries.GetLatestBeneficiaryVerification(
+		ctx,
+		db.GetLatestBeneficiaryVerificationParams{
+			UserID:        renewalDestination.UserID,
+			BeneficiaryID: renewalDestination.ID,
+		},
+	)
+
+	if err != nil || !renewedAttempt.AttemptOrder.Valid ||
+		renewedAttempt.AttemptOrder.Int64 <= previousAttempt.AttemptOrder.Int64 {
+		t.Fatal("Renewed verification attempt ordering invalid")
+	}
+
+	if err := checkEvidence(); err != nil {
+		t.Fatalf("Fresh verification evidence rejected: %v", err)
+	}
+
+	t.Log("PASS: Already verified beneficiary renewed successfully")
+	t.Log("PASS: Renewal received a higher attempt order")
+	t.Log("PASS: Fresh verification restored evidence")
+
+	// A newer unsuccessful attempt must invalidate older evidence.
+	provider.err = context.DeadlineExceeded
+
+	verify(17, "failed", "request_timeout")
+
+	provider.err = nil
+
+	if err := checkEvidence(); !errors.Is(err, ErrBeneficiaryEvidence) {
+		t.Fatal("Newer failed verification did not block evidence")
+	}
+
+	t.Log("PASS: Newer failed verification blocked older evidence")
+
+	verify(18, "verified", "")
+
+	if err := checkEvidence(); err != nil {
+		t.Fatalf("Verification recovery failed: %v", err)
+	}
+
+	var renewalVerified bool
+	var renewalRecipient string
+
+	err = tx.QueryRow(ctx, `
+        SELECT is_verified, recipient_code
+        FROM pg_temp.beneficiaries
+    `).Scan(&renewalVerified, &renewalRecipient)
+
+	if err != nil || !renewalVerified ||
+		renewalRecipient != "synthetic-renewal-recipient" {
+		t.Fatal("Renewal changed financial authorization")
+	}
+
+	t.Log("PASS: Verification recovered after failed attempt")
+	t.Log("PASS: Existing recipient authorization preserved")
+
+	// Test malformed pending timestamps using isolated savepoints.
+	timestampCases := []struct {
+		name         string
+		created      string
+		updated      string
+		shouldExpire bool
+	}{
+		{
+			"Future creation timestamp",
+			"statement_timestamp() + INTERVAL '1 hour'",
+			"statement_timestamp() + INTERVAL '1 hour'",
+			false,
+		},
+		{
+			"Future update timestamp",
+			"statement_timestamp() - INTERVAL '1 minute'",
+			"statement_timestamp() + INTERVAL '1 hour'",
+			false,
+		},
+		{
+			"Expired claim with future update",
+			"statement_timestamp() - INTERVAL '10 minutes'",
+			"statement_timestamp() + INTERVAL '1 hour'",
+			false,
+		},
+		{
+			"Positive infinite timestamp",
+			"'infinity'::timestamptz",
+			"'infinity'::timestamptz",
+			false,
+		},
+		{
+			"Negative infinite timestamp",
+			"'-infinity'::timestamptz",
+			"'-infinity'::timestamptz",
+			false,
+		},
+		{
+			"Normally expired claim",
+			"statement_timestamp() - INTERVAL '10 minutes'",
+			"statement_timestamp() - INTERVAL '10 minutes'",
+			true,
+		},
+	}
+
+	for _, tc := range timestampCases {
+		t.Run(tc.name, func(t *testing.T) {
+			nested, err := tx.Begin(ctx)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			defer nested.Rollback(ctx)
+
+			statement := `
+                INSERT INTO pg_temp.beneficiary_verifications (
+                    user_id,
+                    beneficiary_id,
+                    provider,
+                    environment,
+                    bank_code,
+                    request_id,
+                    status,
+                    created_at,
+                    updated_at
+                )
+                VALUES (
+                    $1, $2, 'squad', 'sandbox',
+                    '100004', gen_random_uuid(),
+                    'pending', ` + tc.created + `, ` +
+				tc.updated + `
+                )
+            `
+
+			_, err = nested.Exec(
+				ctx,
+				statement,
+				renewalDestination.UserID,
+				renewalDestination.ID,
+			)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			queries := db.New(
+				verificationTestTx{Tx: nested},
+			)
+
+			pending, err := queries.GetPendingBeneficiaryVerification(
+				ctx,
+				db.GetPendingBeneficiaryVerificationParams{
+					UserID:        renewalDestination.UserID,
+					BeneficiaryID: renewalDestination.ID,
+				},
+			)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			timestampFingerprint, err := DetailsFingerprint(
+				renewalDestination,
+				"squad",
+				"sandbox",
+			)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = queries.CompleteBeneficiaryVerification(
+				ctx,
+				db.CompleteBeneficiaryVerificationParams{
+					ID:                    pending.ID,
+					UserID:                pending.UserID,
+					BeneficiaryID:         pending.BeneficiaryID,
+					RequestID:             pending.RequestID,
+					ExpectedBankCode:      renewalDestination.BankCode,
+					ExpectedAccountNumber: renewalDestination.AccountNumber,
+					ExpectedAccountName:   renewalDestination.AccountName,
+					DetailsFingerprint:    timestampFingerprint,
+				},
+			)
+
+			if !errors.Is(err, pgx.ErrNoRows) {
+				t.Fatalf("Invalid timestamp accepted during completion: %v", err)
+			}
+
+			_, err = queries.RecordBeneficiaryVerificationMismatch(
+				ctx,
+				db.RecordBeneficiaryVerificationMismatchParams{
+					ID:            pending.ID,
+					UserID:        pending.UserID,
+					BeneficiaryID: pending.BeneficiaryID,
+					RequestID:     pending.RequestID,
+				},
+			)
+
+			if !errors.Is(err, pgx.ErrNoRows) {
+				t.Fatalf("Invalid timestamp accepted during mismatch: %v", err)
+			}
+
+			_, err = queries.FailBeneficiaryVerification(
+				ctx,
+				db.FailBeneficiaryVerificationParams{
+					ID:            pending.ID,
+					UserID:        pending.UserID,
+					BeneficiaryID: pending.BeneficiaryID,
+					RequestID:     pending.RequestID,
+					FailureReason: "provider_unavailable",
+				},
+			)
+
+			if !errors.Is(err, pgx.ErrNoRows) {
+				t.Fatalf("Invalid timestamp accepted during failure: %v", err)
+			}
+
+			t.Log("PASS: All terminal timestamp guards validated")
+
+			_, err = queries.ExpirePendingBeneficiaryVerification(
+				ctx,
+				db.ExpirePendingBeneficiaryVerificationParams{
+					UserID:        renewalDestination.UserID,
+					BeneficiaryID: renewalDestination.ID,
+				},
+			)
+
+			if tc.shouldExpire {
+				if err != nil {
+					t.Fatalf("Valid expired claim not recovered: %v", err)
+				}
+			} else {
+				if !errors.Is(err, pgx.ErrNoRows) {
+					t.Fatalf("Malformed claim unexpectedly expired: %v", err)
+				}
+			}
+
+			var status string
+
+			err = nested.QueryRow(ctx, `
+                SELECT status
+                FROM pg_temp.beneficiary_verifications
+                WHERE id = $1
+            `, pending.ID).Scan(&status)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			expectedStatus := "pending"
+
+			if tc.shouldExpire {
+				expectedStatus = "failed"
+			}
+
+			if status != expectedStatus {
+				t.Fatalf("Unexpected claim status: %s", status)
+			}
+
+			// Neither pending nor expired failed attempts may
+			// authorize financial execution using older evidence.
+			err = ValidatePaymentEvidence(
+				ctx,
+				queries,
+				renewalDestination,
+				"squad",
+				"sandbox",
+			)
+
+			if !errors.Is(err, ErrBeneficiaryEvidence) {
+				t.Fatalf("Invalid attempt authorized evidence: %v", err)
+			}
+
+			t.Logf("PASS: %s safely handled", tc.name)
+		})
+	}
+
+	if err := checkEvidence(); err != nil {
+		t.Fatalf("Timestamp test rollback changed valid evidence: %v", err)
+	}
+
+	t.Log("PASS: Pending timestamp guards validated")
 
 	if err := tx.Rollback(ctx); err != nil {
 		t.Fatal("Test transaction rollback failed")
