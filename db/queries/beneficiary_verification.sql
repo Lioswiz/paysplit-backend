@@ -71,6 +71,7 @@ FOR UPDATE;
 -- name: CompleteBeneficiaryVerification :one
 UPDATE public.beneficiary_verifications AS v
 SET status = 'verified',
+    details_fingerprint = sqlc.arg(details_fingerprint)::bytea,
     name_matched = TRUE,
     failure_reason = NULL,
     verified_at = NOW(),
@@ -82,6 +83,7 @@ AND v.request_id = sqlc.arg(request_id)::uuid
 AND v.provider = 'squad'
 AND v.environment = 'sandbox'
 AND v.status = 'pending'
+AND octet_length(sqlc.arg(details_fingerprint)::bytea) = 32
 AND v.created_at > NOW() - INTERVAL '5 minutes'
 AND EXISTS (
     SELECT 1

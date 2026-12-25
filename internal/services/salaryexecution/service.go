@@ -315,6 +315,20 @@ func executeInTx(
 				return Result{}, ErrDestinationUnavailable
 			}
 
+			if err := beneficiary.ValidatePaymentEvidence(
+				ctx,
+				q,
+				destination,
+				income.Provider,
+				income.Environment,
+			); err != nil {
+				if errors.Is(err, beneficiary.ErrBeneficiaryEvidence) {
+					return Result{}, ErrDestinationUnavailable
+				}
+
+				return Result{}, err
+			}
+
 			transfers = append(transfers, allocation)
 
 		default:
