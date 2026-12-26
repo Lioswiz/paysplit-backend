@@ -29,6 +29,12 @@ type Service struct {
 	pool *pgxpool.Pool
 }
 
+type authorizedTransfer struct {
+	splitengine.Allocation
+	Destination db.Beneficiary
+	Evidence    db.BeneficiaryVerification
+}
+
 type Result struct {
 	Execution db.SplitExecution
 	Replayed  bool
@@ -262,7 +268,7 @@ func executeInTx(
 	}
 
 	savings := make(map[pgtype.UUID]pgtype.UUID)
-	var transfers []splitengine.Allocation
+	var transfers []authorizedTransfer
 
 	for _, allocation := range plan.Allocations {
 
@@ -315,13 +321,15 @@ func executeInTx(
 				return Result{}, ErrDestinationUnavailable
 			}
 
-			if err := beneficiary.ValidatePaymentEvidence(
+			evidence, err := beneficiary.GetValidatedPaymentEvidence(
 				ctx,
 				q,
 				destination,
 				income.Provider,
 				income.Environment,
-			); err != nil {
+			)
+
+			if err != nil {
 				if errors.Is(err, beneficiary.ErrBeneficiaryEvidence) {
 					return Result{}, ErrDestinationUnavailable
 				}
@@ -329,7 +337,11 @@ func executeInTx(
 				return Result{}, err
 			}
 
-			transfers = append(transfers, allocation)
+			transfers = append(transfers, authorizedTransfer{
+				Allocation:  allocation,
+				Destination: destination,
+				Evidence:    evidence,
+			})
 
 		default:
 			return Result{}, ErrInvalidPlan
@@ -397,14 +409,25 @@ func executeInTx(
 
 		_, err := q.CreatePendingSalaryTransfer(
 			ctx, db.CreatePendingSalaryTransferParams{
-				UserID:           userID,
-				SplitExecutionID: execution.ID,
-				BeneficiaryID:    allocation.BeneficiaryID,
-				AmountKobo:       allocation.AmountKobo,
-				Reference:        reference,
-				Provider:         income.Provider,
+				UserID:                   userID,
+				SplitExecutionID:         execution.ID,
+				BeneficiaryID:            allocation.BeneficiaryID,
+				AmountKobo:               allocation.AmountKobo,
+				Reference:                reference,
+				Provider:                 income.Provider,
+				VerificationID:           allocation.Evidence.ID,
+				VerificationAttemptOrder: allocation.Evidence.AttemptOrder.Int64,
+				DestinationFingerprint:   allocation.Evidence.DetailsFingerprint,
+				DestinationBankCode:      allocation.Destination.BankCode,
+				DestinationAccountNumber: allocation.Destination.AccountNumber,
+				DestinationAccountName:   allocation.Destination.AccountName,
+				DestinationRecipientCode: allocation.Destination.RecipientCode.String,
 			},
 		)
+
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Result{}, ErrDestinationUnavailable
+		}
 
 		if err != nil {
 			return Result{}, err
