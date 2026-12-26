@@ -1,0 +1,422 @@
+openapi: 3.1.0
+info:
+  title: PaySplit Backend API
+  version: 1.0.0
+  description: >
+    Sandbox-only fintech backend for automatic salary distribution into savings wallets
+    and verified beneficiary bank accounts using an immutable double-entry ledger.
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development
+components:
+  securitySchemes:
+    CustomerBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase Auth customer access token. Rejected on /admin/* endpoints.
+    AdminBearer:
+      type: http
+      scheme: bearer
+      description: Isolated opaque admin session token (prefixed adm_).
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+        code: { type: string }
+paths:
+  /health:
+    get:
+      summary: Service health check
+      responses:
+        "200": { description: Healthy }
+  /ready:
+    get:
+      summary: Database readiness check
+      responses:
+        "200": { description: Ready }
+        "503": { description: Database disconnected }
+  /meta/countries:
+    get:
+      summary: List supported countries and phone/KYC rules (FR-03)
+      responses:
+        "200": { description: Supported countries }
+  /auth/register:
+    post:
+      summary: Register account (email + password)
+      responses:
+        "201": { description: Registered }
+  /auth/register-full:
+    post:
+      summary: Register account with first/last name and password confirmation (FR-01)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [first_name, last_name, email, password, confirm_password]
+              properties:
+                first_name: { type: string }
+                last_name: { type: string }
+                email: { type: string, format: email }
+                password: { type: string }
+                confirm_password: { type: string }
+      responses:
+        "201": { description: Registered }
+  /auth/resend-verification:
+    post:
+      summary: Rate-limited email verification resend (FR-01)
+      responses:
+        "200": { description: Neutral acknowledgement }
+        "429": { description: Rate limited }
+  /auth/login:
+    post:
+      summary: Customer sign-in (FR-01)
+      responses:
+        "200": { description: Authenticated session }
+  /auth/refresh:
+    post:
+      summary: Refresh customer session
+      responses:
+        "200": { description: Refreshed tokens }
+  /auth/logout:
+    post:
+      summary: Log out customer session
+      responses:
+        "200": { description: Logged out }
+  /auth/forgot-password:
+    post:
+      summary: Request password recovery code
+      responses:
+        "200": { description: Recovery initiated }
+  /auth/reset-password:
+    post:
+      summary: Reset password with recovery code
+      responses:
+        "200": { description: Password updated }
+  /users/me:
+    get:
+      summary: Get current user profile
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: User profile } }
+    patch:
+      summary: Update user profile
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Updated profile } }
+  /users/me/country:
+    put:
+      summary: Set country and country-validated phone number (FR-03)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Updated country and phone } }
+  /users/me/onboarding:
+    get:
+      summary: Get onboarding progress, next action and restrictions (FR-02, FR-05)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Onboarding status } }
+  /users/me/export:
+    get:
+      summary: Export user data with sensitive fields masked (FR-26)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: JSON export } }
+  /users/me/close:
+    post:
+      summary: Close account preserving financial records (FR-25)
+      security: [{ CustomerBearer: [] }]
+      responses:
+        "200": { description: Account closed }
+        "409": { description: Pending transfers or non-zero balance }
+  /settings/salary-schedule:
+    get:
+      summary: Get expected monthly salary day and estimate (FR-08)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Salary date estimate } }
+    put:
+      summary: Update expected monthly salary day 1-31 (FR-08)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Updated estimate } }
+  /kyc/verify:
+    post:
+      summary: Submit Nigerian BVN/NIN & liveness verification (FR-04)
+      security: [{ CustomerBearer: [] }]
+      responses: { "201": { description: Verification submitted } }
+  /kyc/status:
+    get:
+      summary: Get normalized KYC status and tier eligibility (FR-05, FR-06)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: KYC status } }
+  /kyc/sessions:
+    get:
+      summary: List KYC verification sessions
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Sessions } }
+  /kyc/sessions/{id}:
+    get:
+      summary: Get KYC session and check details
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Session detail } }
+  /collection-accounts:
+    get:
+      summary: Get dedicated salary collection account (FR-07)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Collection account } }
+    post:
+      summary: Request dedicated salary collection account (FR-07)
+      security: [{ CustomerBearer: [] }]
+      responses:
+        "200": { description: Provisioned account }
+        "403": { description: KYC required }
+        "503": { description: Provisioning disabled }
+  /wallets/detailed:
+    post:
+      summary: Create wallet with category, optional target and description (FR-09)
+      security: [{ CustomerBearer: [] }]
+      responses: { "201": { description: Wallet created } }
+  /wallets/{id}/details:
+    get:
+      summary: Get wallet details, target progress, totals, linked rule and activity (FR-10)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Wallet details } }
+    put:
+      summary: Update wallet name, category, target and description (FR-09)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Updated wallet } }
+  /wallets/{id}/returns/review:
+    post:
+      summary: Review wallet return to salary account (FR-11 provider-conditional)
+      security: [{ CustomerBearer: [] }]
+      responses:
+        "501": { description: Explicitly unavailable for unsupported provider }
+  /wallets/{id}/returns:
+    post:
+      summary: Execute wallet return to salary account (FR-11 provider-conditional)
+      security: [{ CustomerBearer: [] }]
+      responses:
+        "501": { description: Explicitly unavailable for unsupported provider }
+  /beneficiaries/detailed:
+    post:
+      summary: Create beneficiary with category and optional narration (FR-12)
+      security: [{ CustomerBearer: [] }]
+      responses: { "201": { description: Beneficiary created } }
+  /beneficiaries/{id}/details:
+    get:
+      summary: Get beneficiary details, masked account, linked rule and transfers (FR-13)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Beneficiary detail } }
+    put:
+      summary: Update beneficiary; resets verification when bank details change (FR-12)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Updated beneficiary } }
+  /beneficiaries/{id}/verify:
+    post:
+      summary: Verify beneficiary bank account via Squad sandbox (FR-12)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Verified } }
+  /split-rules/draft:
+    post:
+      summary: Create draft split rule (one per destination, priority 1-10) (FR-14, FR-15)
+      security: [{ CustomerBearer: [] }]
+      responses: { "201": { description: Draft rule created } }
+  /split-rules/preview:
+    post:
+      summary: Preview allocation plan without moving funds (FR-16)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Allocation preview } }
+  /split-rules/filter:
+    get:
+      summary: List split rules filtered by status (all, active, paused, draft) (FR-17)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Filtered rules } }
+  /split-rules/{id}/activate:
+    post:
+      summary: Confirm and activate a split rule (KYC gated) (FR-16)
+      security: [{ CustomerBearer: [] }]
+      responses:
+        "200": { description: Rule activated }
+        "403": { description: KYC required }
+  /split-rules/{id}/pause:
+    post:
+      summary: Pause a split rule (FR-17)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Rule paused } }
+  /split-rules/{id}/resume:
+    post:
+      summary: Resume a paused split rule (FR-17)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Rule resumed } }
+  /split-rules/{id}/history:
+    get:
+      summary: View per-rule execution history (FR-17)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Execution history } }
+  /dashboard:
+    get:
+      summary: User financial dashboard read model (FR-21)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Dashboard payload } }
+  /income-events:
+    get:
+      summary: List user salary income events (FR-07)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Income events } }
+  /income-events/{id}/execute:
+    post:
+      summary: Execute split for specific settled income event (FR-18)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Split execution result } }
+  /executions:
+    get:
+      summary: List split execution history (FR-20)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Executions } }
+  /executions/{id}:
+    get:
+      summary: Get split execution detail and per-rule outcomes (FR-20)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Execution detail } }
+  /executions/run-now/review:
+    post:
+      summary: Review manual Run Now allocation against unallocated settled salary (FR-18)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Review plan } }
+  /executions/run-now:
+    post:
+      summary: Execute confirmed manual Run Now split (FR-18)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Execution result } }
+  /transactions:
+    get:
+      summary: Paginated, filterable, searchable central transaction history (FR-22)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Transactions } }
+  /transactions/{id}/receipt:
+    get:
+      summary: Authoritative receipt for confirmed successful transaction (FR-23)
+      security: [{ CustomerBearer: [] }]
+      responses:
+        "200": { description: Receipt }
+        "409": { description: Transaction not confirmed/successful }
+  /statements:
+    get:
+      summary: Download reconciled CSV or PDF account statement (FR-22, FR-23)
+      security: [{ CustomerBearer: [] }]
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, pdf], default: csv }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        "200": { description: CSV or PDF statement file }
+  /transfers/{id}:
+    get:
+      summary: Get transfer details and retry/requery attempts (FR-28)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Transfer detail } }
+  /transfers/{id}/requery:
+    post:
+      summary: Requery provider and reconcile transfer status before retry (FR-28)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Reconciled transfer } }
+  /notifications:
+    get:
+      summary: List in-app notifications (FR-24)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Notifications } }
+  /notifications/{id}/read:
+    patch:
+      summary: Mark notification as read (FR-24)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Updated notification } }
+  /notifications/read-all:
+    post:
+      summary: Mark all notifications as read (FR-24)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: All marked read } }
+  /notifications/preferences:
+    get:
+      summary: Get notification preferences and mandatory notice list (FR-24)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Preferences } }
+    put:
+      summary: Update optional notification preferences (FR-24)
+      security: [{ CustomerBearer: [] }]
+      responses: { "200": { description: Updated preferences } }
+  /webhooks/squad:
+    post:
+      summary: Authenticated Squad v2 HMAC-SHA512 webhook receiver
+      responses:
+        "200": { description: Durably accepted }
+        "401": { description: Invalid signature }
+  /admin/auth/login:
+    post:
+      summary: Isolated admin sign-in (FR-29)
+      responses: { "200": { description: Admin session token } }
+  /admin/auth/forgot-password:
+    post:
+      summary: Request admin password reset code (FR-29)
+      responses: { "200": { description: Neutral acknowledgement } }
+  /admin/auth/reset-password:
+    post:
+      summary: Reset admin password with code (FR-29)
+      responses: { "200": { description: Password reset } }
+  /admin/auth/logout:
+    post:
+      summary: Revoke admin session (FR-29)
+      security: [{ AdminBearer: [] }]
+      responses: { "200": { description: Logged out } }
+  /admin/me:
+    get:
+      summary: Get admin profile (FR-33)
+      security: [{ AdminBearer: [] }]
+      responses: { "200": { description: Admin profile } }
+    patch:
+      summary: Update admin profile (FR-33)
+      security: [{ AdminBearer: [] }]
+      responses: { "200": { description: Updated admin profile } }
+  /admin/me/change-password:
+    post:
+      summary: Change admin password and revoke sessions (FR-33)
+      security: [{ AdminBearer: [] }]
+      responses: { "200": { description: Password changed } }
+  /admin/overview:
+    get:
+      summary: Platform user counts and total confirmed salary (FR-30)
+      security: [{ AdminBearer: [] }]
+      responses: { "200": { description: Overview stats } }
+  /admin/users:
+    get:
+      summary: Search platform users and test-payin eligibility (FR-30)
+      security: [{ AdminBearer: [] }]
+      responses: { "200": { description: Users list } }
+  /admin/users/{id}:
+    get:
+      summary: Inspect user profile, wallets, masked beneficiaries, rules and executions (FR-30, FR-31)
+      security: [{ AdminBearer: [] }]
+      responses: { "200": { description: User detail } }
+  /admin/salary-transactions:
+    get:
+      summary: List platform salary transactions (FR-31)
+      security: [{ AdminBearer: [] }]
+      responses: { "200": { description: Salary transactions } }
+  /admin/test-payins:
+    get:
+      summary: List admin-initiated sandbox test pay-ins (FR-32)
+      security: [{ AdminBearer: [] }]
+      responses: { "200": { description: Test pay-ins } }
+    post:
+      summary: Initiate auditable pending sandbox test pay-in for eligible user (FR-32)
+      security: [{ AdminBearer: [] }]
+      responses:
+        "201": { description: Pending test pay-in recorded }
+        "403": { description: User ineligible or insufficient role }
+  /admin/audit-logs:
+    get:
+      summary: View redacted audit log trail (FR-26, FR-29)
+      security: [{ AdminBearer: [] }]
+      responses: { "200": { description: Audit logs } }

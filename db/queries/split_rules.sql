@@ -94,3 +94,47 @@ WHERE user_id = $1
 AND id <> $2
 AND is_active = TRUE
 AND allocation_type = 'percentage';
+
+
+-- name: CreateSplitRuleWithStatus :one
+INSERT INTO public.split_rules (
+    user_id,
+    name,
+    destination_type,
+    wallet_id,
+    beneficiary_id,
+    allocation_type,
+    fixed_amount_kobo,
+    percentage_bps,
+    priority,
+    is_active,
+    status
+)
+VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8, $9, $10, $11
+)
+RETURNING *;
+
+-- name: ListUserSplitRulesByStatus :many
+SELECT *
+FROM public.split_rules
+WHERE user_id = $1
+AND (
+    (sqlc.narg(status)::text IS NULL AND status <> 'deleted')
+    OR sqlc.narg(status)::text = 'all'
+    OR status = sqlc.narg(status)::text
+)
+ORDER BY priority, created_at, id;
+
+-- name: SetSplitRuleStatus :one
+UPDATE public.split_rules
+SET status = $3,
+    is_active = ($3 = 'active'),
+    paused_at = CASE WHEN $3 = 'paused' THEN NOW() ELSE NULL END,
+    deleted_at = CASE WHEN $3 = 'deleted' THEN NOW() ELSE deleted_at END,
+    updated_at = NOW()
+WHERE id = $1
+AND user_id = $2
+AND status <> 'deleted'
+RETURNING *;

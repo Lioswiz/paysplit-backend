@@ -67,3 +67,29 @@ SELECT EXISTS (
     AND user_id = $2
     AND is_active = TRUE
 ) AS has_active_rules;
+
+
+-- name: CreateSavingsWalletDetailed :one
+INSERT INTO public.wallets (
+    user_id,
+    name,
+    wallet_type,
+    category,
+    target_amount_kobo,
+    description
+)
+VALUES ($1, $2, 'savings', $3, $4, $5)
+RETURNING *;
+
+-- name: UpdateSavingsWalletDetails :one
+UPDATE public.wallets
+SET name = $3,
+    category = $4,
+    target_amount_kobo = $5,
+    description = $6,
+    updated_at = NOW()
+WHERE id = $1
+AND user_id = $2
+AND wallet_type = 'savings'
+AND status = 'active'
+RETURNING *;
