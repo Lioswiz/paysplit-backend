@@ -12,7 +12,7 @@ import (
 )
 
 const getWebhookEventByID = `-- name: GetWebhookEventByID :one
-SELECT id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at
+SELECT id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at
 FROM public.webhook_events
 WHERE id = $1
 `
@@ -32,12 +32,14 @@ func (q *Queries) GetWebhookEventByID(ctx context.Context, id pgtype.UUID) (Webh
 		&i.ErrorMessage,
 		&i.ReceivedAt,
 		&i.ProcessedAt,
+		&i.NextAttemptAt,
+		&i.LeaseExpiresAt,
 	)
 	return i, err
 }
 
 const getWebhookEventByReference = `-- name: GetWebhookEventByReference :one
-SELECT id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at
+SELECT id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at
 FROM public.webhook_events
 WHERE provider = $1
 AND event_reference = $2
@@ -63,12 +65,14 @@ func (q *Queries) GetWebhookEventByReference(ctx context.Context, arg GetWebhook
 		&i.ErrorMessage,
 		&i.ReceivedAt,
 		&i.ProcessedAt,
+		&i.NextAttemptAt,
+		&i.LeaseExpiresAt,
 	)
 	return i, err
 }
 
 const lockWebhookEventByReference = `-- name: LockWebhookEventByReference :one
-SELECT id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at
+SELECT id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at
 FROM public.webhook_events
 WHERE provider = $1
 AND event_reference = $2
@@ -95,6 +99,8 @@ func (q *Queries) LockWebhookEventByReference(ctx context.Context, arg LockWebho
 		&i.ErrorMessage,
 		&i.ReceivedAt,
 		&i.ProcessedAt,
+		&i.NextAttemptAt,
+		&i.LeaseExpiresAt,
 	)
 	return i, err
 }
@@ -118,7 +124,7 @@ VALUES (
 )
 ON CONFLICT (provider, event_reference)
 DO NOTHING
-RETURNING id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at
+RETURNING id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at
 `
 
 type RecordAuthenticatedWebhookParams struct {
@@ -148,6 +154,8 @@ func (q *Queries) RecordAuthenticatedWebhook(ctx context.Context, arg RecordAuth
 		&i.ErrorMessage,
 		&i.ReceivedAt,
 		&i.ProcessedAt,
+		&i.NextAttemptAt,
+		&i.LeaseExpiresAt,
 	)
 	return i, err
 }

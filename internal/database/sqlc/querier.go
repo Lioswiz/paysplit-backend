@@ -14,8 +14,10 @@ type Querier interface {
 	ActivateCollectionAccount(ctx context.Context, arg ActivateCollectionAccountParams) (CollectionAccount, error)
 	ArchiveBeneficiary(ctx context.Context, arg ArchiveBeneficiaryParams) (Beneficiary, error)
 	ArchiveSavingsWallet(ctx context.Context, arg ArchiveSavingsWalletParams) (Wallet, error)
+	ClaimNextAuthenticatedWebhook(ctx context.Context, provider string) (WebhookEvent, error)
 	CompleteWalletOnlyPayCycle(ctx context.Context, arg CompleteWalletOnlyPayCycleParams) (PayCycle, error)
 	CompleteWalletOnlySplitExecution(ctx context.Context, arg CompleteWalletOnlySplitExecutionParams) (SplitExecution, error)
+	CompleteWebhookClaim(ctx context.Context, arg CompleteWebhookClaimParams) (WebhookEvent, error)
 	ConfirmPendingSandboxIncomeEvent(ctx context.Context, arg ConfirmPendingSandboxIncomeEventParams) (IncomeEvent, error)
 	CountVerifiedKYCChecks(ctx context.Context, arg CountVerifiedKYCChecksParams) (int64, error)
 	CreateBeneficiary(ctx context.Context, arg CreateBeneficiaryParams) (Beneficiary, error)
@@ -37,6 +39,8 @@ type Querier interface {
 	EnsureAvailableWallet(ctx context.Context, userID pgtype.UUID) (Wallet, error)
 	EnsureUserProfile(ctx context.Context, id pgtype.UUID) error
 	ExpireAbandonedKYCSessions(ctx context.Context, arg ExpireAbandonedKYCSessionsParams) error
+	ExpireExhaustedWebhookClaims(ctx context.Context, provider string) (int64, error)
+	FailWebhookClaim(ctx context.Context, arg FailWebhookClaimParams) (WebhookEvent, error)
 	GetActivePercentageTotal(ctx context.Context, userID pgtype.UUID) (int64, error)
 	GetCollectionAccountByBankDetails(ctx context.Context, arg GetCollectionAccountByBankDetailsParams) (CollectionAccount, error)
 	GetCollectionAccountByProviderReference(ctx context.Context, arg GetCollectionAccountByProviderReferenceParams) (CollectionAccount, error)
@@ -91,6 +95,7 @@ type Querier interface {
 	RecordAuthenticatedWebhook(ctx context.Context, arg RecordAuthenticatedWebhookParams) (WebhookEvent, error)
 	RenameBeneficiary(ctx context.Context, arg RenameBeneficiaryParams) (Beneficiary, error)
 	RenameSavingsWallet(ctx context.Context, arg RenameSavingsWalletParams) (Wallet, error)
+	RetryWebhookClaim(ctx context.Context, arg RetryWebhookClaimParams) (WebhookEvent, error)
 	StartPayCycle(ctx context.Context, arg StartPayCycleParams) (PayCycle, error)
 	UpdateKYCSessionStatus(ctx context.Context, arg UpdateKYCSessionStatusParams) (KycSession, error)
 	UpdateKYCVerificationResult(ctx context.Context, arg UpdateKYCVerificationResultParams) (KycVerification, error)
