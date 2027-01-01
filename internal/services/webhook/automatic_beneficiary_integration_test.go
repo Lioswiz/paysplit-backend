@@ -491,4 +491,22 @@ func testAutomaticBeneficiaryDistribution(
 	}
 
 	t.Log("PASS: Salary cycle awaits beneficiary payout")
+
+	// Exercise background processing using the verified fixture.
+	testWorkerSalaryRecovery(
+		t,
+		ctx,
+		tx,
+		userID,
+		collectionID,
+		beneficiaryID,
+		savingsLedger,
+		availableLedger,
+		balance,
+		reserveBalance,
+		&txn,
+		process,
+		&incomeResult,
+		&salaryResult,
+	)
 }
