@@ -286,7 +286,7 @@ complete the following checks.
 
 The API is deployed on Render free tier at:
 
-    https://paysplit-backend-kklu.onrender.com
+    https://paysplit-backend-dup5.onrender.com
 
 `/api/v1/health` and `/api/v1/ready` report healthy
 with PostgreSQL connected.

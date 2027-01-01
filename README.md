@@ -30,17 +30,17 @@ go run ./cmd/worker
 
 Hosted on Render's free tier via [`render.yaml`](render.yaml):
 
-- **Base URL:** https://paysplit-backend-kklu.onrender.com
-- **API base:** https://paysplit-backend-kklu.onrender.com/api/v1
-- **Health:** https://paysplit-backend-kklu.onrender.com/api/v1/health
-- **Readiness:** https://paysplit-backend-kklu.onrender.com/api/v1/ready
+- **Base URL:** https://paysplit-backend-dup5.onrender.com
+- **API base:** https://paysplit-backend-dup5.onrender.com/api/v1
+- **Health:** https://paysplit-backend-dup5.onrender.com/api/v1/health
+- **Readiness:** https://paysplit-backend-dup5.onrender.com/api/v1/ready
 
 Quick curl check:
 
 ```bash
-curl https://paysplit-backend-kklu.onrender.com/api/v1/health
-curl https://paysplit-backend-kklu.onrender.com/api/v1/ready
-curl https://paysplit-backend-kklu.onrender.com/api/v1/meta/countries
+curl https://paysplit-backend-dup5.onrender.com/api/v1/health
+curl https://paysplit-backend-dup5.onrender.com/api/v1/ready
+curl https://paysplit-backend-dup5.onrender.com/api/v1/meta/countries
 ```
 
 Health & readiness endpoints (local or hosted):
