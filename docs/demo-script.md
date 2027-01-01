@@ -2,6 +2,8 @@
 
 **Target Duration:** ~4 minutes | **Environment:** Sandbox only (no real money)
 
+> A 3-minute recorded walkthrough (`paysplit-backend-demo.mp4`) was produced from this script using live sandbox API, PostgreSQL, Squad, and Prembly outputs.
+
 ## 1. Architecture & Safety Overview (0:00-0:40)
 - Show repo layout: `cmd/api`, `cmd/worker`, `db/migrations`, `internal/services`, `internal/integrations`, `docs/openapi.yaml`.
 - Highlight health & readiness checks: `GET /api/v1/health` and `GET /api/v1/ready`.

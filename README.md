@@ -50,6 +50,15 @@ Health & readiness endpoints:
 - [Worker Deployment Guide](docs/worker-deployment.md)
 - [Dockerfile](Dockerfile) & [Render Blueprint](render.yaml)
 
+## Demo Video
+
+A 3-minute walkthrough (`paysplit-backend-demo.mp4`, 1280x720, spoken narration) was produced from `docs/demo-script.md` using live sandbox outputs: `/api/v1/health`, `/api/v1/ready`, PostgreSQL `cmd/dbcheck`, Squad `cmd/squadcheck`, and Prembly `cmd/kyccheck`, `cmd/livenesscheck`, and `cmd/facematchcheck`.
+
+## Repositories
+
+- Primary: https://github.com/Lioswiz/paysplit-backend
+- Duplicate: https://github.com/Lioswiz/paysplit-backendproject
+
 ## Testing & Verification
 
 ```bash
@@ -57,6 +66,16 @@ go build ./...
 go vet ./...
 go vet -tags=paysplit_integration ./...
 go test ./... -count=1
+```
+
+Live sandbox connection checks:
+
+```bash
+go run ./cmd/dbcheck
+go run ./cmd/squadcheck       # requires SQUAD_* variables in environment
+go run ./cmd/kyccheck
+go run ./cmd/livenesscheck
+go run ./cmd/facematchcheck
 ```
 
 Database integration tests require an explicitly configured isolated PostgreSQL test environment.
