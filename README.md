@@ -69,7 +69,7 @@ Health & readiness endpoints (local or hosted):
 
 ## Demo Video
 
-Watch or download the end-to-end walkthrough (4:44, 1340x720, spoken narration): [paysplit-backend-demo-video.mp4](https://github.com/Lioswiz/paysplit-backend/releases/download/v1.0.0-demo/paysplit-backend-demo-video.mp4) — attached to the [v1.0.0-demo Release](https://github.com/Lioswiz/paysplit-backend/releases/tag/v1.0.0-demo).
+Watch or download the end-to-end walkthrough (4:44, 1340x720, spoken narration): [paysplit-backend-demo-video.mp4](paysplit-backend-demo-video.mp4) (included in this repo) — also attached to the [v1.0.0-demo Release](https://github.com/Lioswiz/paysplit-backend/releases/tag/v1.0.0-demo).
 
 Produced from `docs/demo-script.md` using live sandbox outputs: `/api/v1/health`, `/api/v1/ready`, PostgreSQL `cmd/dbcheck`, Squad `cmd/squadcheck`, and Prembly `cmd/kyccheck`, `cmd/livenesscheck`, and `cmd/facematchcheck`.
 
