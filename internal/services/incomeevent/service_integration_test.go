@@ -26,7 +26,7 @@ func TestIncomeDatabaseIntegration(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(
 		context.Background(),
-		90*time.Second,
+		240*time.Second,
 	)
 	defer cancel()
 
@@ -106,7 +106,7 @@ func TestIncomeDatabaseIntegration(t *testing.T) {
 		ctx,
 		db.CreateCollectionAccountParams{
 			UserID:            userID,
-			Provider:          "integration-test",
+			Provider:          "squad",
 			ProviderReference: text(reference),
 			BankName:          text("Integration Test Bank"),
 			BankCode:          text("000"),
@@ -131,15 +131,26 @@ func TestIncomeDatabaseIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var receivedAt time.Time
+
+	err = tx.QueryRow(
+		ctx,
+		"SELECT NOW() - INTERVAL '2 hours'",
+	).Scan(&receivedAt)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	req := RecordRequest{
 		UserID:              userID,
 		CollectionAccountID: account.ID,
-		Provider:            "integration-test",
+		Provider:            "squad",
 		ProviderReference:   "INCOME-TEST-" + reference,
 		AmountKobo:          60000000,
 		FeeKobo:             10000,
 		Currency:            "NGN",
-		ReceivedAt:          time.Now().UTC().Truncate(time.Microsecond),
+		ReceivedAt:          receivedAt.UTC().Truncate(time.Microsecond),
 	}
 
 	first, err := recordPending(ctx, queries, req)
@@ -254,6 +265,15 @@ func TestIncomeDatabaseIntegration(t *testing.T) {
 	}
 
 	t.Log("PASS: Exactly one income record exists")
+
+	testIncomeSettlementIntegration(
+		t,
+		ctx,
+		tx,
+		account,
+		req,
+		first.Event.ID,
+	)
 
 	if err := tx.Rollback(ctx); err != nil {
 		t.Fatal(err)
