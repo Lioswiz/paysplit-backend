@@ -129,10 +129,10 @@ ORDER BY priority, created_at, id;
 
 -- name: SetSplitRuleStatus :one
 UPDATE public.split_rules
-SET status = $3,
-    is_active = ($3 = 'active'),
-    paused_at = CASE WHEN $3 = 'paused' THEN NOW() ELSE NULL END,
-    deleted_at = CASE WHEN $3 = 'deleted' THEN NOW() ELSE deleted_at END,
+SET status = $3::text,
+    is_active = ($3::text = 'active'),
+    paused_at = CASE WHEN $3::text = 'paused' THEN NOW() ELSE NULL END,
+    deleted_at = CASE WHEN $3::text = 'deleted' THEN NOW() ELSE deleted_at END,
     updated_at = NOW()
 WHERE id = $1
 AND user_id = $2

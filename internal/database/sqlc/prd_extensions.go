@@ -547,10 +547,10 @@ func (q *Queries) ListUserSplitRulesByStatus(ctx context.Context, userID pgtype.
 func (q *Queries) SetSplitRuleStatus(ctx context.Context, id, userID pgtype.UUID, status string) (SplitRuleExtended, error) {
 	row := q.db.QueryRow(ctx, `
 		UPDATE public.split_rules
-		SET status = $3,
-		    is_active = ($3 = 'active'),
-		    paused_at = CASE WHEN $3 = 'paused' THEN NOW() ELSE NULL END,
-		    deleted_at = CASE WHEN $3 = 'deleted' THEN NOW() ELSE deleted_at END,
+		SET status = $3::text,
+		    is_active = ($3::text = 'active'),
+		    paused_at = CASE WHEN $3::text = 'paused' THEN NOW() ELSE NULL END,
+		    deleted_at = CASE WHEN $3::text = 'deleted' THEN NOW() ELSE deleted_at END,
 		    updated_at = NOW()
 		WHERE id = $1 AND user_id = $2 AND status <> 'deleted'
 		RETURNING `+splitRuleExtendedCols, id, userID, status)
