@@ -284,6 +284,13 @@ complete the following checks.
 
 ## Current deployment status
 
+The API is deployed on Render free tier at:
+
+    https://paysplit-backend-kklu.onrender.com
+
+`/api/v1/health` and `/api/v1/ready` report healthy
+with PostgreSQL connected.
+
 Sandbox development and controlled integration testing.
 
 Live financial processing is not supported by the

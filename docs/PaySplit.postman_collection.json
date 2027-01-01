@@ -5,7 +5,8 @@
     "description": "Core customer, financial, reporting, notification, and isolated admin API flows for PaySplit (sandbox only)."
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:8080/api/v1" },
+    { "key": "baseUrl", "value": "https://paysplit-backend-kklu.onrender.com/api/v1" },
+    { "key": "localBaseUrl", "value": "http://localhost:8080/api/v1" },
     { "key": "customerToken", "value": "" },
     { "key": "adminToken", "value": "" },
     { "key": "walletId", "value": "" },

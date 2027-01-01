@@ -26,7 +26,24 @@ Run the background webhook/settlement worker (disabled by default):
 go run ./cmd/worker
 ```
 
-Health & readiness endpoints:
+## Live Deployment
+
+Hosted on Render's free tier via [`render.yaml`](render.yaml):
+
+- **Base URL:** https://paysplit-backend-kklu.onrender.com
+- **API base:** https://paysplit-backend-kklu.onrender.com/api/v1
+- **Health:** https://paysplit-backend-kklu.onrender.com/api/v1/health
+- **Readiness:** https://paysplit-backend-kklu.onrender.com/api/v1/ready
+
+Quick curl check:
+
+```bash
+curl https://paysplit-backend-kklu.onrender.com/api/v1/health
+curl https://paysplit-backend-kklu.onrender.com/api/v1/ready
+curl https://paysplit-backend-kklu.onrender.com/api/v1/meta/countries
+```
+
+Health & readiness endpoints (local or hosted):
 - `GET /api/v1/health`
 - `GET /api/v1/ready`
 
