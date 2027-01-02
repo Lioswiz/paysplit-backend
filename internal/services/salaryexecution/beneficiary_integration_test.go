@@ -7,6 +7,7 @@ import (
 	"time"
 
 	db "paysplit/internal/database/sqlc"
+	"paysplit/internal/services/beneficiary"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -272,6 +273,57 @@ func testBeneficiaryReservation(
 		t.Fatal(err)
 	}
 
+	verifiedBeneficiary, err := db.New(tx).GetUserBeneficiary(
+		ctx,
+		db.GetUserBeneficiaryParams{
+			ID:     beneficiaryID,
+			UserID: userID,
+		},
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fingerprint, err := beneficiary.DetailsFingerprint(
+		verifiedBeneficiary,
+		"squad",
+		"sandbox",
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = tx.Exec(ctx, `
+    INSERT INTO public.beneficiary_verifications (
+        user_id,
+        beneficiary_id,
+        provider,
+        environment,
+        bank_code,
+        request_id,
+        status,
+        name_matched,
+        verified_at,
+        details_fingerprint
+    )
+    VALUES (
+        $1, $2, 'squad', 'sandbox', $3,
+        gen_random_uuid(), 'verified',
+        TRUE, NOW(), $4
+    )
+`, userID, beneficiaryID,
+		verifiedBeneficiary.BankCode,
+		fingerprint,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("PASS: Synthetic verification evidence recorded")
+
 	// Confirm that invalid stored financial prerequisites
 	// prevent beneficiary fund reservation.
 	rejectInvalidDestination := func(
@@ -411,7 +463,77 @@ func testBeneficiaryReservation(
         `,
 	)
 
+	rejectInvalidDestination(
+		"Changed bank code rejected",
+		`
+    UPDATE public.beneficiaries
+    SET bank_code = CASE
+        WHEN bank_code = '100005' THEN '100006'
+        ELSE '100005'
+    END
+    WHERE id = $1 AND user_id = $2
+    `,
+	)
+
+	rejectInvalidDestination(
+		"Changed account number rejected",
+		`
+    UPDATE public.beneficiaries
+    SET account_number = CASE
+        WHEN account_number = '1234567890'
+        THEN '0987654321'
+        ELSE '1234567890'
+    END
+    WHERE id = $1 AND user_id = $2
+    `,
+	)
+
+	rejectInvalidDestination(
+		"Changed account name rejected",
+		`
+    UPDATE public.beneficiaries
+    SET account_name = 'DIFFERENT TEST NAME'
+    WHERE id = $1 AND user_id = $2
+    `,
+	)
+
+	rejectInvalidDestination(
+		"Missing verification evidence rejected",
+		`
+    UPDATE public.beneficiary_verifications
+    SET details_fingerprint = NULL
+    WHERE beneficiary_id = $1 AND user_id = $2
+    `,
+	)
+
+	rejectInvalidDestination(
+		"Incorrect verification fingerprint rejected",
+		`
+    UPDATE public.beneficiary_verifications
+    SET details_fingerprint = decode(repeat('00', 32), 'hex')
+    WHERE beneficiary_id = $1 AND user_id = $2
+    `,
+	)
+
+	rejectInvalidDestination(
+		"Missing verification history rejected",
+		`
+    DELETE FROM public.beneficiary_verifications
+    WHERE beneficiary_id = $1 AND user_id = $2
+    `,
+	)
+
 	t.Log("PASS: Invalid destinations produced no transfers or ledger postings")
+
+	tag, renameErr := tx.Exec(ctx, `
+    UPDATE public.beneficiaries
+    SET name = 'Renamed Synthetic Beneficiary'
+    WHERE id = $1 AND user_id = $2
+`, beneficiaryID, userID)
+
+	if renameErr != nil || tag.RowsAffected() != 1 {
+		t.Fatal("Synthetic beneficiary rename failed")
+	}
 
 	result, err := executeInTx(
 		ctx,

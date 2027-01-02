@@ -377,6 +377,16 @@ func (s *VerificationService) finishVerification(
 
 			case "verified":
 
+				fingerprint, fingerprintErr := DetailsFingerprint(
+					original,
+					locked.Provider,
+					locked.Environment,
+				)
+
+				if fingerprintErr != nil {
+					return fingerprintErr
+				}
+
 				result, err = q.CompleteBeneficiaryVerification(
 					ctx,
 					db.CompleteBeneficiaryVerificationParams{
@@ -386,6 +396,7 @@ func (s *VerificationService) finishVerification(
 						RequestID:             verification.RequestID,
 						ExpectedBankCode:      original.BankCode,
 						ExpectedAccountNumber: original.AccountNumber,
+						DetailsFingerprint:    fingerprint,
 						ExpectedAccountName:   original.AccountName,
 					},
 				)

@@ -3,6 +3,7 @@
 package beneficiary
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"paysplit/internal/database"
+	db "paysplit/internal/database/sqlc"
 	"paysplit/internal/integrations/squad"
 
 	"github.com/jackc/pgx/v5"
@@ -319,6 +321,73 @@ func TestBeneficiaryVerificationIntegration(t *testing.T) {
 		if expectedStatus != "verified" &&
 			record.VerifiedAt.Valid {
 			t.Fatal("Rejected verification received a timestamp")
+		}
+
+		if expectedStatus == "verified" {
+			q := db.New(verificationTestTx{Tx: tx})
+
+			destination, err := q.GetUserBeneficiary(
+				ctx,
+				db.GetUserBeneficiaryParams{
+					ID:     record.BeneficiaryID,
+					UserID: record.UserID,
+				},
+			)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			expected, err := DetailsFingerprint(
+				destination,
+				record.Provider,
+				record.Environment,
+			)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(record.DetailsFingerprint) != 32 ||
+				!bytes.Equal(expected, record.DetailsFingerprint) {
+				t.Fatal("Incorrect verification fingerprint")
+			}
+
+			var storedFingerprint []byte
+
+			err = tx.QueryRow(ctx, `
+        SELECT details_fingerprint
+        FROM pg_temp.beneficiary_verifications
+        WHERE id = $1 AND user_id = $2
+    `, record.ID, record.UserID).Scan(&storedFingerprint)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !bytes.Equal(expected, storedFingerprint) {
+				t.Fatal("Verification evidence was not persisted correctly")
+			}
+
+			t.Log("PASS: Successful verification evidence validated")
+		} else {
+			if len(record.DetailsFingerprint) != 0 {
+				t.Fatal("Unsuccessful verification received evidence")
+			}
+
+			var evidenceMissing bool
+
+			err := tx.QueryRow(ctx, `
+        SELECT details_fingerprint IS NULL
+        FROM pg_temp.beneficiary_verifications
+        WHERE id = $1 AND user_id = $2
+    `, record.ID, record.UserID).Scan(&evidenceMissing)
+
+			if err != nil || !evidenceMissing {
+				t.Fatal("Unsuccessful verification stored evidence")
+			}
+
+			t.Log("PASS: Unsuccessful verification stored no evidence")
 		}
 
 		return result

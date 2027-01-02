@@ -82,13 +82,14 @@ func verificationHandlerRecord() db.BeneficiaryVerification {
 	}
 
 	return db.BeneficiaryVerification{
-		ID:            id,
-		UserID:        uid,
-		BeneficiaryID: bid,
-		Provider:      "squad",
-		Environment:   "sandbox",
-		BankCode:      "100004",
-		Status:        "verified",
+		DetailsFingerprint: []byte("0123456789abcdef0123456789abcdef"),
+		ID:                 id,
+		UserID:             uid,
+		BeneficiaryID:      bid,
+		Provider:           "squad",
+		Environment:        "sandbox",
+		BankCode:           "100004",
+		Status:             "verified",
 		NameMatched: pgtype.Bool{
 			Bool:  true,
 			Valid: true,
@@ -447,6 +448,9 @@ func assertVerificationPrivacy(
 
 	forbidden := []string{
 		`"account_number"`,
+		`"details_fingerprint"`,
+		"0123456789abcdef0123456789abcdef",
+		"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
 		`"account_name"`,
 		`"recipient_code"`,
 		`"bank_code"`,
@@ -492,6 +496,7 @@ func TestBeneficiaryVerificationOutcomes(t *testing.T) {
 			record := verificationHandlerRecord()
 
 			record.Status = tc.status
+			record.DetailsFingerprint = nil
 			record.VerifiedAt = pgtype.Timestamptz{}
 			record.NameMatched = pgtype.Bool{
 				Bool:  false,

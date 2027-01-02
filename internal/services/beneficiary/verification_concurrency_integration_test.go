@@ -127,6 +127,17 @@ func TestBeneficiaryConcurrentClaims(t *testing.T) {
 	exec("beneficiaries", table+"\n);")
 	exec("verification migration", up)
 
+	evidenceUp, _, ok := strings.Cut(
+		read("20261225062627_bind_beneficiary_verification_evidence.sql"),
+		"-- +goose Down",
+	)
+
+	if !ok || !strings.Contains(evidenceUp, "-- +goose Up") {
+		t.Fatal("Evidence migration boundary missing")
+	}
+
+	exec("verification evidence migration", evidenceUp)
+
 	const owner = "00000000-0000-4000-8000-000000000001"
 	const a = "00000000-0000-4000-8000-000000000002"
 	const b = "00000000-0000-4000-8000-000000000003"

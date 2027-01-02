@@ -10,6 +10,7 @@ import (
 
 	db "paysplit/internal/database/sqlc"
 	"paysplit/internal/integrations/squad"
+	"paysplit/internal/services/beneficiary"
 	"paysplit/internal/services/incomeevent"
 	"paysplit/internal/services/salaryexecution"
 
@@ -49,7 +50,7 @@ func testAutomaticBeneficiaryDistribution(
             $1,
             'Automatic Integration Beneficiary',
             'Integration Test Bank',
-            '000',
+            '100004',
             'TEST ONLY',
             lpad(
                 floor(random()*10000000000)::bigint::text,
@@ -314,6 +315,122 @@ func testAutomaticBeneficiaryDistribution(
 	}
 
 	t.Log("PASS: Temporary beneficiary fixture marked verified")
+
+	// A verified flag alone must not authorize salary allocation.
+	originalIncomeID := incomeResult.Event.ID
+
+	err = process(ctx, event)
+
+	if !errors.Is(
+		err,
+		salaryexecution.ErrDestinationUnavailable,
+	) {
+		t.Fatalf(
+			"Expected missing evidence rejection, got %v",
+			err,
+		)
+	}
+
+	if !incomeResult.Replayed ||
+		incomeResult.Event.ID != originalIncomeID ||
+		incomeResult.Event.SettlementStatus != "settled" {
+		t.Fatal("Confirmed income was not preserved")
+	}
+
+	if balance(savingsLedger) != savingsBefore ||
+		balance(availableLedger) != availableBefore ||
+		reserveBalance() != reserveBefore {
+		t.Fatal("Missing evidence changed financial balances")
+	}
+
+	err = tx.QueryRow(ctx, `
+        SELECT COUNT(*)
+        FROM public.split_executions
+        WHERE income_event_id = $1
+    `, originalIncomeID).Scan(&rejectedExecutions)
+
+	if err != nil || rejectedExecutions != 0 {
+		t.Fatal("Missing evidence created a salary execution")
+	}
+
+	var missingEvidenceTransfers int
+
+	err = tx.QueryRow(ctx, `
+        SELECT COUNT(*)
+        FROM public.transfers
+        WHERE beneficiary_id = $1
+        AND user_id = $2
+    `, beneficiaryID, userID).Scan(&missingEvidenceTransfers)
+
+	if err != nil || missingEvidenceTransfers != 0 {
+		t.Fatal("Missing evidence created a transfer")
+	}
+
+	var missingEvidenceLedger int
+
+	err = tx.QueryRow(ctx, `
+        SELECT COUNT(*)
+        FROM public.ledger_transactions
+        WHERE reference = 'salary:' || $1::uuid::text
+    `, originalIncomeID).Scan(&missingEvidenceLedger)
+
+	if err != nil || missingEvidenceLedger != 0 {
+		t.Fatal("Missing evidence created a ledger posting")
+	}
+
+	t.Log("PASS: Missing evidence blocked automatic execution")
+	t.Log("PASS: Confirmed income preserved without financial changes")
+
+	verifiedBeneficiary, err := db.New(tx).GetUserBeneficiary(
+		ctx,
+		db.GetUserBeneficiaryParams{
+			ID:     beneficiaryID,
+			UserID: userID,
+		},
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fingerprint, err := beneficiary.DetailsFingerprint(
+		verifiedBeneficiary,
+		"squad",
+		"sandbox",
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = tx.Exec(ctx, `
+    INSERT INTO public.beneficiary_verifications (
+        user_id,
+        beneficiary_id,
+        provider,
+        environment,
+        bank_code,
+        request_id,
+        status,
+        name_matched,
+        verified_at,
+        details_fingerprint
+    )
+    VALUES (
+        $1, $2, 'squad', 'sandbox', $3,
+        gen_random_uuid(), 'verified',
+        TRUE, NOW(), $4
+    )
+`, userID, beneficiaryID,
+		verifiedBeneficiary.BankCode,
+		fingerprint,
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log("PASS: Synthetic verification evidence recorded")
 
 	// Retry the original payment after destination recovery.
 

@@ -541,6 +541,182 @@ func TestBeneficiaryVerificationSchemaIntegration(t *testing.T) {
 		"",
 	)
 
+	evidenceMigration, err := os.ReadFile(
+		"../../../db/migrations/20261225062627_bind_beneficiary_verification_evidence.sql",
+	)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	evidenceUp, evidenceDown, ok := strings.Cut(
+		strings.ReplaceAll(string(evidenceMigration), "\r\n", "\n"),
+		"-- +goose Down",
+	)
+
+	if !ok || !strings.Contains(evidenceUp, "-- +goose Up") {
+		t.Fatal("Invalid evidence migration structure")
+	}
+
+	evidenceUp = strings.ReplaceAll(
+		evidenceUp, "public.", quotedSchema+".",
+	)
+
+	evidenceDown = strings.ReplaceAll(
+		evidenceDown, "public.", quotedSchema+".",
+	)
+
+	exec(evidenceUp)
+
+	t.Log("PASS: Evidence migration applied in isolation")
+
+	var legacyCount int
+
+	err = tx.QueryRow(ctx, `
+    SELECT COUNT(*)
+    FROM beneficiary_verifications
+    WHERE status = 'verified'
+    AND details_fingerprint IS NULL
+`).Scan(&legacyCount)
+
+	if err != nil || legacyCount != 1 {
+		t.Fatal("Legacy verification was not preserved")
+	}
+
+	t.Log("PASS: Legacy verification preserved without fabricated evidence")
+
+	expectError(
+		"Short fingerprint rejected",
+		`
+    UPDATE beneficiary_verifications
+    SET details_fingerprint = decode(repeat('ab', 31), 'hex')
+    WHERE status = 'verified'
+    `,
+		"23514",
+		"chk_beneficiary_evidence_fingerprint",
+	)
+
+	expectError(
+		"Oversized fingerprint rejected",
+		`
+    UPDATE beneficiary_verifications
+    SET details_fingerprint = decode(repeat('ab', 33), 'hex')
+    WHERE status = 'verified'
+    `,
+		"23514",
+		"chk_beneficiary_evidence_fingerprint",
+	)
+
+	expectError(
+		"Mismatch cannot store successful evidence",
+		`
+    UPDATE beneficiary_verifications
+    SET details_fingerprint = decode(repeat('ab', 32), 'hex')
+    WHERE status = 'mismatch'
+    `,
+		"23514",
+		"chk_beneficiary_evidence_fingerprint",
+	)
+
+	expectError(
+		"Failed verification cannot store successful evidence",
+		`
+    UPDATE beneficiary_verifications
+    SET details_fingerprint = decode(repeat('ab', 32), 'hex')
+    WHERE status = 'failed'
+    `,
+		"23514",
+		"chk_beneficiary_evidence_fingerprint",
+	)
+
+	exec(pending[:0] + strings.Replace(
+		pending,
+		"00000000-0000-4000-8000-000000000003",
+		"00000000-0000-4000-8000-000000000006",
+		1,
+	))
+
+	expectError(
+		"Pending verification cannot store successful evidence",
+		`
+    UPDATE beneficiary_verifications
+    SET details_fingerprint = decode(repeat('ab', 32), 'hex')
+    WHERE status = 'pending'
+    `,
+		"23514",
+		"chk_beneficiary_evidence_fingerprint",
+	)
+
+	exec(`
+    UPDATE beneficiary_verifications
+    SET details_fingerprint = decode(repeat('ab', 32), 'hex')
+    WHERE status = 'verified'
+`)
+
+	var evidenceCount int
+
+	err = tx.QueryRow(ctx, `
+    SELECT COUNT(*)
+    FROM beneficiary_verifications
+    WHERE status = 'verified'
+    AND octet_length(details_fingerprint) = 32
+`).Scan(&evidenceCount)
+
+	if err != nil || evidenceCount != 1 {
+		t.Fatal("Valid fingerprint was not stored")
+	}
+
+	t.Log("PASS: Valid 32-byte fingerprint accepted")
+
+	evidenceSavepoint, err := tx.Begin(ctx)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, rollbackErr := evidenceSavepoint.Exec(ctx, evidenceDown)
+
+	if err := evidenceSavepoint.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var evidencePgErr *pgconn.PgError
+
+	if !errors.As(rollbackErr, &evidencePgErr) ||
+		evidencePgErr.Code != "P0001" ||
+		evidencePgErr.Message != "Cannot remove stored beneficiary verification evidence" {
+		t.Fatal("Stored evidence was not protected from rollback")
+	}
+
+	t.Log("PASS: Stored verification evidence protected from rollback")
+
+	// Clear synthetic evidence only inside the isolated test schema.
+	exec(`
+    UPDATE beneficiary_verifications
+    SET details_fingerprint = NULL
+    WHERE status = 'verified'
+`)
+
+	exec(evidenceDown)
+
+	var evidenceColumnRemoved bool
+
+	err = tx.QueryRow(ctx, `
+    SELECT NOT EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = $1
+        AND table_name = 'beneficiary_verifications'
+        AND column_name = 'details_fingerprint'
+    )
+`, schema).Scan(&evidenceColumnRemoved)
+
+	if err != nil || !evidenceColumnRemoved {
+		t.Fatal("Evidence migration rollback failed")
+	}
+
+	t.Log("PASS: Evidence migration rollback successful")
+
 	// Remove synthetic rows only from the isolated schema.
 	exec("DELETE FROM beneficiary_verifications")
 
