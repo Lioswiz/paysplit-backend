@@ -57,6 +57,7 @@ type BeneficiaryVerification struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 	DetailsFingerprint []byte             `json:"details_fingerprint"`
+	AttemptOrder       pgtype.Int8        `json:"attempt_order"`
 }
 
 type CollectionAccount struct {

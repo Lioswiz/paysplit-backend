@@ -432,6 +432,163 @@ func testAutomaticBeneficiaryDistribution(
 
 	t.Log("PASS: Synthetic verification evidence recorded")
 
+	// Every rejected retry must preserve the original income
+	// without creating financial side effects.
+	assertRejectedRetry := func(label string) {
+		t.Helper()
+
+		retryErr := process(ctx, event)
+
+		if !errors.Is(
+			retryErr,
+			salaryexecution.ErrDestinationUnavailable,
+		) {
+			t.Fatalf("%s: unexpected result: %v", label, retryErr)
+		}
+
+		if !incomeResult.Replayed ||
+			incomeResult.Event.ID != originalIncomeID ||
+			incomeResult.Event.Status != "confirmed" ||
+			incomeResult.Event.SettlementStatus != "settled" {
+			t.Fatal("Original confirmed income was not preserved")
+		}
+
+		if balance(savingsLedger) != savingsBefore ||
+			balance(availableLedger) != availableBefore ||
+			reserveBalance() != reserveBefore {
+			t.Fatal("Rejected retry changed financial balances")
+		}
+
+		var executions, transfers, postings int
+
+		queryErr := tx.QueryRow(ctx, `
+            SELECT
+                (
+                    SELECT COUNT(*)
+                    FROM public.split_executions
+                    WHERE income_event_id = $1
+                ),
+                (
+                    SELECT COUNT(*)
+                    FROM public.transfers
+                    WHERE beneficiary_id = $2
+                    AND user_id = $3
+                ),
+                (
+                    SELECT COUNT(*)
+                    FROM public.ledger_transactions
+                    WHERE reference = 'salary:' || $1::uuid::text
+                )
+        `, originalIncomeID, beneficiaryID, userID).Scan(
+			&executions,
+			&transfers,
+			&postings,
+		)
+
+		if queryErr != nil ||
+			executions != 0 ||
+			transfers != 0 ||
+			postings != 0 {
+			t.Fatal("Rejected retry created financial records")
+		}
+
+		t.Logf("PASS: %s", label)
+	}
+
+	// Expire the synthetic verification evidence.
+	expiredTag, err := tx.Exec(ctx, `
+        UPDATE public.beneficiary_verifications
+        SET created_at = statement_timestamp() - INTERVAL '31 days',
+            verified_at = statement_timestamp() - INTERVAL '31 days',
+            updated_at = statement_timestamp() - INTERVAL '31 days'
+        WHERE beneficiary_id = $1
+        AND user_id = $2
+        AND status = 'verified'
+    `, beneficiaryID, userID)
+
+	if err != nil || expiredTag.RowsAffected() != 1 {
+		t.Fatalf("Unable to expire synthetic evidence: %v", err)
+	}
+
+	assertRejectedRetry(
+		"Expired evidence blocked automatic execution",
+	)
+
+	// Record fresh synthetic evidence without contacting Squad.
+	recordFreshEvidence := func() {
+		t.Helper()
+
+		_, insertErr := tx.Exec(ctx, `
+            INSERT INTO public.beneficiary_verifications (
+                user_id,
+                beneficiary_id,
+                provider,
+                environment,
+                bank_code,
+                request_id,
+                status,
+                name_matched,
+                verified_at,
+                created_at,
+                updated_at,
+                details_fingerprint
+            )
+            VALUES (
+                $1, $2, 'squad', 'sandbox', $3,
+                gen_random_uuid(), 'verified', TRUE,
+                statement_timestamp(),
+                statement_timestamp(),
+                statement_timestamp(),
+                $4
+            )
+        `, userID, beneficiaryID,
+			verifiedBeneficiary.BankCode, fingerprint)
+
+		if insertErr != nil {
+			t.Fatal(insertErr)
+		}
+	}
+
+	recordFreshEvidence()
+
+	// A newer unsuccessful attempt must block older evidence,
+	// even when that older evidence has not expired.
+	_, err = tx.Exec(ctx, `
+        INSERT INTO public.beneficiary_verifications (
+            user_id,
+            beneficiary_id,
+            provider,
+            environment,
+            bank_code,
+            request_id,
+            status,
+            failure_reason,
+            created_at,
+            updated_at
+        )
+        VALUES (
+            $1, $2, 'squad', 'sandbox', $3,
+            gen_random_uuid(), 'failed',
+            'provider_unavailable',
+            statement_timestamp(),
+            statement_timestamp()
+        )
+    `, userID, beneficiaryID, verifiedBeneficiary.BankCode)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertRejectedRetry(
+		"Newer failed verification blocked automatic execution",
+	)
+
+	recordFreshEvidence()
+
+	t.Log("PASS: Fresh synthetic verification restored")
+	t.Log("PASS: Original income preserved through rejected retries")
+	t.Log("PASS: Rejected retries produced no financial changes")
+
 	// Retry the original payment after destination recovery.
 
 	err = process(ctx, event)

@@ -365,7 +365,9 @@ func (s *VerificationService) finishVerification(
 				current.BankCode != original.BankCode ||
 				current.AccountNumber != original.AccountNumber ||
 				current.AccountName != original.AccountName ||
-				current.Provider != original.Provider {
+				current.Provider != original.Provider ||
+				current.IsVerified != original.IsVerified ||
+				current.RecipientCode != original.RecipientCode {
 
 				decision = verificationDecision{
 					Status:        "failed",

@@ -83,6 +83,7 @@ func verificationHandlerRecord() db.BeneficiaryVerification {
 
 	return db.BeneficiaryVerification{
 		DetailsFingerprint: []byte("0123456789abcdef0123456789abcdef"),
+		AttemptOrder:       pgtype.Int8{Int64: 123456, Valid: true},
 		ID:                 id,
 		UserID:             uid,
 		BeneficiaryID:      bid,
@@ -449,6 +450,7 @@ func assertVerificationPrivacy(
 	forbidden := []string{
 		`"account_number"`,
 		`"details_fingerprint"`,
+		`"attempt_order"`,
 		"0123456789abcdef0123456789abcdef",
 		"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
 		`"account_name"`,

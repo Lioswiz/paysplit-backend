@@ -523,6 +523,191 @@ func testBeneficiaryReservation(
     `,
 	)
 
+	rejectInvalidDestination(
+		"Expired verification evidence rejected",
+		`
+        UPDATE public.beneficiary_verifications
+        SET created_at = NOW() - INTERVAL '31 days',
+            verified_at = NOW() - INTERVAL '31 days',
+            updated_at = NOW() - INTERVAL '31 days'
+        WHERE beneficiary_id = $1 AND user_id = $2
+        `,
+	)
+
+	rejectInvalidDestination(
+		"Future verification evidence rejected",
+		`
+        UPDATE public.beneficiary_verifications
+        SET verified_at = NOW() + INTERVAL '1 hour',
+            updated_at = NOW() + INTERVAL '1 hour'
+        WHERE beneficiary_id = $1 AND user_id = $2
+        `,
+	)
+
+	rejectInvalidDestination(
+		"Newer pending verification blocks older evidence",
+		`
+        INSERT INTO public.beneficiary_verifications (
+            beneficiary_id,
+            user_id,
+            provider,
+            environment,
+            bank_code,
+            request_id,
+            status,
+            created_at,
+            updated_at
+        )
+        SELECT
+            beneficiary_id,
+            user_id,
+            provider,
+            environment,
+            bank_code,
+            gen_random_uuid(),
+            'pending',
+            created_at + INTERVAL '1 microsecond',
+            created_at + INTERVAL '1 microsecond'
+        FROM public.beneficiary_verifications
+        WHERE beneficiary_id = $1 AND user_id = $2
+        `,
+	)
+
+	rejectInvalidDestination(
+		"Newer failed verification blocks older evidence",
+		`
+        INSERT INTO public.beneficiary_verifications (
+            beneficiary_id,
+            user_id,
+            provider,
+            environment,
+            bank_code,
+            request_id,
+            status,
+            failure_reason,
+            created_at,
+            updated_at
+        )
+        SELECT
+            beneficiary_id,
+            user_id,
+            provider,
+            environment,
+            bank_code,
+            gen_random_uuid(),
+            'failed',
+            'provider_unavailable',
+            created_at + INTERVAL '1 microsecond',
+            created_at + INTERVAL '1 microsecond'
+        FROM public.beneficiary_verifications
+        WHERE beneficiary_id = $1 AND user_id = $2
+        `,
+	)
+
+	rejectInvalidDestination(
+		"Newer mismatched verification blocks older evidence",
+		`
+        INSERT INTO public.beneficiary_verifications (
+            beneficiary_id,
+            user_id,
+            provider,
+            environment,
+            bank_code,
+            request_id,
+            status,
+            name_matched,
+            failure_reason,
+            created_at,
+            updated_at
+        )
+        SELECT
+            beneficiary_id,
+            user_id,
+            provider,
+            environment,
+            bank_code,
+            gen_random_uuid(),
+            'mismatch',
+            FALSE,
+            'name_mismatch',
+            created_at + INTERVAL '1 microsecond',
+            created_at + INTERVAL '1 microsecond'
+        FROM public.beneficiary_verifications
+        WHERE beneficiary_id = $1 AND user_id = $2
+        `,
+	)
+
+	rejectInvalidDestination(
+		"Latest failed attempt with identical timestamps rejected",
+		`
+    INSERT INTO public.beneficiary_verifications (
+        beneficiary_id,
+        user_id,
+        provider,
+        environment,
+        bank_code,
+        request_id,
+        status,
+        failure_reason,
+        created_at,
+        updated_at
+    )
+    SELECT
+        beneficiary_id,
+        user_id,
+        provider,
+        environment,
+        bank_code,
+        gen_random_uuid(),
+        'failed',
+        'provider_unavailable',
+        created_at,
+        created_at
+    FROM public.beneficiary_verifications
+    WHERE beneficiary_id = $1 AND user_id = $2
+    `,
+	)
+
+	rejectInvalidDestination(
+		"Latest failed attempt with older timestamps rejected",
+		`
+    INSERT INTO public.beneficiary_verifications (
+        beneficiary_id,
+        user_id,
+        provider,
+        environment,
+        bank_code,
+        request_id,
+        status,
+        failure_reason,
+        created_at,
+        updated_at
+    )
+    SELECT
+        beneficiary_id,
+        user_id,
+        provider,
+        environment,
+        bank_code,
+        gen_random_uuid(),
+        'failed',
+        'provider_unavailable',
+        created_at - INTERVAL '1 minute',
+        created_at - INTERVAL '1 minute'
+    FROM public.beneficiary_verifications
+    WHERE beneficiary_id = $1 AND user_id = $2
+    `,
+	)
+
+	rejectInvalidDestination(
+		"Legacy verification without attempt ordering rejected",
+		`
+    UPDATE public.beneficiary_verifications
+    SET attempt_order = NULL
+    WHERE beneficiary_id = $1 AND user_id = $2
+    `,
+	)
+
 	t.Log("PASS: Invalid destinations produced no transfers or ledger postings")
 
 	tag, renameErr := tx.Exec(ctx, `

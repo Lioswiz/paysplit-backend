@@ -95,7 +95,7 @@ func validVerificationBeneficiary(
 		return false
 	}
 
-	if b.Status != "active" || b.IsVerified {
+	if b.Status != "active" {
 		return false
 	}
 
