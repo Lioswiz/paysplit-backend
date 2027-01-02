@@ -12,7 +12,7 @@ import (
 )
 
 const getWebhookEventByID = `-- name: GetWebhookEventByID :one
-SELECT id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at
+SELECT id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at, settlement_deferrals, settlement_deadline, reconciliation_required
 FROM public.webhook_events
 WHERE id = $1
 `
@@ -34,12 +34,15 @@ func (q *Queries) GetWebhookEventByID(ctx context.Context, id pgtype.UUID) (Webh
 		&i.ProcessedAt,
 		&i.NextAttemptAt,
 		&i.LeaseExpiresAt,
+		&i.SettlementDeferrals,
+		&i.SettlementDeadline,
+		&i.ReconciliationRequired,
 	)
 	return i, err
 }
 
 const getWebhookEventByReference = `-- name: GetWebhookEventByReference :one
-SELECT id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at
+SELECT id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at, settlement_deferrals, settlement_deadline, reconciliation_required
 FROM public.webhook_events
 WHERE provider = $1
 AND event_reference = $2
@@ -67,12 +70,15 @@ func (q *Queries) GetWebhookEventByReference(ctx context.Context, arg GetWebhook
 		&i.ProcessedAt,
 		&i.NextAttemptAt,
 		&i.LeaseExpiresAt,
+		&i.SettlementDeferrals,
+		&i.SettlementDeadline,
+		&i.ReconciliationRequired,
 	)
 	return i, err
 }
 
 const lockWebhookEventByReference = `-- name: LockWebhookEventByReference :one
-SELECT id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at
+SELECT id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at, settlement_deferrals, settlement_deadline, reconciliation_required
 FROM public.webhook_events
 WHERE provider = $1
 AND event_reference = $2
@@ -101,6 +107,9 @@ func (q *Queries) LockWebhookEventByReference(ctx context.Context, arg LockWebho
 		&i.ProcessedAt,
 		&i.NextAttemptAt,
 		&i.LeaseExpiresAt,
+		&i.SettlementDeferrals,
+		&i.SettlementDeadline,
+		&i.ReconciliationRequired,
 	)
 	return i, err
 }
@@ -124,7 +133,7 @@ VALUES (
 )
 ON CONFLICT (provider, event_reference)
 DO NOTHING
-RETURNING id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at
+RETURNING id, provider, event_type, event_reference, payload, signature_verified, status, attempts, error_message, received_at, processed_at, next_attempt_at, lease_expires_at, settlement_deferrals, settlement_deadline, reconciliation_required
 `
 
 type RecordAuthenticatedWebhookParams struct {
@@ -156,6 +165,9 @@ func (q *Queries) RecordAuthenticatedWebhook(ctx context.Context, arg RecordAuth
 		&i.ProcessedAt,
 		&i.NextAttemptAt,
 		&i.LeaseExpiresAt,
+		&i.SettlementDeferrals,
+		&i.SettlementDeadline,
+		&i.ReconciliationRequired,
 	)
 	return i, err
 }

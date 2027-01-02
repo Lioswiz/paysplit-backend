@@ -231,17 +231,20 @@ type Wallet struct {
 }
 
 type WebhookEvent struct {
-	ID                pgtype.UUID        `json:"id"`
-	Provider          string             `json:"provider"`
-	EventType         string             `json:"event_type"`
-	EventReference    string             `json:"event_reference"`
-	Payload           []byte             `json:"payload"`
-	SignatureVerified bool               `json:"signature_verified"`
-	Status            string             `json:"status"`
-	Attempts          int32              `json:"attempts"`
-	ErrorMessage      pgtype.Text        `json:"error_message"`
-	ReceivedAt        pgtype.Timestamptz `json:"received_at"`
-	ProcessedAt       pgtype.Timestamptz `json:"processed_at"`
-	NextAttemptAt     pgtype.Timestamptz `json:"next_attempt_at"`
-	LeaseExpiresAt    pgtype.Timestamptz `json:"lease_expires_at"`
+	ID                     pgtype.UUID        `json:"id"`
+	Provider               string             `json:"provider"`
+	EventType              string             `json:"event_type"`
+	EventReference         string             `json:"event_reference"`
+	Payload                []byte             `json:"payload"`
+	SignatureVerified      bool               `json:"signature_verified"`
+	Status                 string             `json:"status"`
+	Attempts               int32              `json:"attempts"`
+	ErrorMessage           pgtype.Text        `json:"error_message"`
+	ReceivedAt             pgtype.Timestamptz `json:"received_at"`
+	ProcessedAt            pgtype.Timestamptz `json:"processed_at"`
+	NextAttemptAt          pgtype.Timestamptz `json:"next_attempt_at"`
+	LeaseExpiresAt         pgtype.Timestamptz `json:"lease_expires_at"`
+	SettlementDeferrals    int32              `json:"settlement_deferrals"`
+	SettlementDeadline     pgtype.Timestamptz `json:"settlement_deadline"`
+	ReconciliationRequired bool               `json:"reconciliation_required"`
 }
