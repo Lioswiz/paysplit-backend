@@ -820,6 +820,37 @@ func TestBeneficiaryVerificationIntegration(t *testing.T) {
 	t.Log("PASS: Renewal received a higher attempt order")
 	t.Log("PASS: Fresh verification restored evidence")
 
+	validatedEvidence, err := GetValidatedPaymentEvidence(
+		ctx,
+		renewalQueries,
+		renewalDestination,
+		"squad",
+		"sandbox",
+	)
+
+	if err != nil {
+		t.Fatalf("Evidence retrieval failed: %v", err)
+	}
+
+	if validatedEvidence.ID != renewedAttempt.ID ||
+		validatedEvidence.UserID != renewalDestination.UserID ||
+		validatedEvidence.BeneficiaryID != renewalDestination.ID ||
+		validatedEvidence.AttemptOrder != renewedAttempt.AttemptOrder ||
+		validatedEvidence.Provider != "squad" ||
+		validatedEvidence.Environment != "sandbox" ||
+		validatedEvidence.Status != "verified" ||
+		len(validatedEvidence.DetailsFingerprint) != 32 {
+		t.Fatal("Incorrect verification evidence returned")
+	}
+
+	if validatedEvidence.ID == previousAttempt.ID {
+		t.Fatal("Older verification evidence returned")
+	}
+
+	t.Log("PASS: Exact verification evidence retrieved")
+	t.Log("PASS: Latest verification identity confirmed")
+	t.Log("PASS: Older verification evidence excluded")
+
 	// A newer unsuccessful attempt must invalidate older evidence.
 	provider.err = context.DeadlineExceeded
 
@@ -832,6 +863,26 @@ func TestBeneficiaryVerificationIntegration(t *testing.T) {
 	}
 
 	t.Log("PASS: Newer failed verification blocked older evidence")
+
+	rejectedEvidence, err := GetValidatedPaymentEvidence(
+		ctx,
+		renewalQueries,
+		renewalDestination,
+		"squad",
+		"sandbox",
+	)
+
+	if !errors.Is(err, ErrBeneficiaryEvidence) {
+		t.Fatalf("Expected evidence rejection: %v", err)
+	}
+
+	if rejectedEvidence.ID.Valid ||
+		rejectedEvidence.AttemptOrder.Valid ||
+		len(rejectedEvidence.DetailsFingerprint) != 0 {
+		t.Fatal("Rejected verification returned usable evidence")
+	}
+
+	t.Log("PASS: Failed verification returned no usable evidence")
 
 	verify(18, "verified", "")
 

@@ -134,7 +134,15 @@ INSERT INTO public.transfers (
     reference,
     provider,
     status,
-    environment
+    environment,
+    verification_id,
+    verification_attempt_order,
+    destination_fingerprint,
+    destination_bank_code,
+    destination_account_number,
+    destination_account_name,
+    destination_recipient_code,
+    authorized_at
 )
 SELECT
     se.user_id,
@@ -145,40 +153,101 @@ SELECT
     $2::text,
     b.provider,
     'pending',
-    'sandbox'
+    'sandbox',
+    $3::uuid,
+    $4::bigint,
+    $5::bytea,
+    b.bank_code,
+    b.account_number,
+    b.account_name,
+    b.recipient_code,
+    statement_timestamp()
 FROM public.split_executions se
 JOIN public.beneficiaries b
     ON b.user_id = se.user_id
-WHERE se.id = $3::uuid
-AND se.user_id = $4::uuid
-AND b.id = $5::uuid
+WHERE se.id = $6::uuid
+AND se.user_id = $7::uuid
+AND b.id = $8::uuid
 AND se.status = 'processing'
 AND b.status = 'active'
 AND b.is_verified = TRUE
-AND b.provider = $6::text
+AND b.provider = $9::text
+AND b.provider = 'squad'
+AND b.bank_code = $10::text
+AND b.account_number = $11::text
+AND b.account_name = $12::text
+AND b.recipient_code = $13::text
+AND EXISTS (
+    SELECT 1
+    FROM public.beneficiary_verifications v
+    WHERE v.id = $3::uuid
+    AND v.user_id = b.user_id
+    AND v.beneficiary_id = b.id
+    AND v.provider = b.provider
+    AND v.environment = 'sandbox'
+    AND v.bank_code = b.bank_code
+    AND v.attempt_order = $4::bigint
+    AND v.attempt_order > 0
+    AND v.details_fingerprint = $5::bytea
+    AND octet_length(v.details_fingerprint) = 32
+    AND v.status = 'verified'
+    AND v.name_matched IS TRUE
+    AND v.failure_reason IS NULL
+    AND v.verified_at IS NOT NULL
+    AND isfinite(v.verified_at)
+    AND isfinite(v.created_at)
+    AND isfinite(v.updated_at)
+    AND v.verified_at >= v.created_at
+    AND v.updated_at >= v.verified_at
+    AND v.updated_at <= statement_timestamp()
+    AND v.verified_at > statement_timestamp() - INTERVAL '720 hours'
+    AND NOT EXISTS (
+        SELECT 1
+        FROM public.beneficiary_verifications newer
+        WHERE newer.user_id = v.user_id
+        AND newer.beneficiary_id = v.beneficiary_id
+        AND newer.provider = v.provider
+        AND newer.environment = v.environment
+        AND newer.attempt_order > v.attempt_order
+    )
+)
 AND b.recipient_code IS NOT NULL
 AND btrim(b.recipient_code) <> ''
 AND $1::bigint > 0
-RETURNING id, user_id, split_execution_id, beneficiary_id, amount_kobo, currency, reference, provider, provider_reference, status, failure_reason, created_at, updated_at, environment
+RETURNING id, user_id, split_execution_id, beneficiary_id, amount_kobo, currency, reference, provider, provider_reference, status, failure_reason, created_at, updated_at, environment, verification_id, verification_attempt_order, destination_fingerprint, destination_bank_code, destination_account_number, destination_account_name, destination_recipient_code, authorized_at
 `
 
 type CreatePendingSalaryTransferParams struct {
-	AmountKobo       int64       `json:"amount_kobo"`
-	Reference        string      `json:"reference"`
-	SplitExecutionID pgtype.UUID `json:"split_execution_id"`
-	UserID           pgtype.UUID `json:"user_id"`
-	BeneficiaryID    pgtype.UUID `json:"beneficiary_id"`
-	Provider         string      `json:"provider"`
+	AmountKobo               int64       `json:"amount_kobo"`
+	Reference                string      `json:"reference"`
+	VerificationID           pgtype.UUID `json:"verification_id"`
+	VerificationAttemptOrder int64       `json:"verification_attempt_order"`
+	DestinationFingerprint   []byte      `json:"destination_fingerprint"`
+	SplitExecutionID         pgtype.UUID `json:"split_execution_id"`
+	UserID                   pgtype.UUID `json:"user_id"`
+	BeneficiaryID            pgtype.UUID `json:"beneficiary_id"`
+	Provider                 string      `json:"provider"`
+	DestinationBankCode      string      `json:"destination_bank_code"`
+	DestinationAccountNumber string      `json:"destination_account_number"`
+	DestinationAccountName   string      `json:"destination_account_name"`
+	DestinationRecipientCode string      `json:"destination_recipient_code"`
 }
 
 func (q *Queries) CreatePendingSalaryTransfer(ctx context.Context, arg CreatePendingSalaryTransferParams) (Transfer, error) {
 	row := q.db.QueryRow(ctx, createPendingSalaryTransfer,
 		arg.AmountKobo,
 		arg.Reference,
+		arg.VerificationID,
+		arg.VerificationAttemptOrder,
+		arg.DestinationFingerprint,
 		arg.SplitExecutionID,
 		arg.UserID,
 		arg.BeneficiaryID,
 		arg.Provider,
+		arg.DestinationBankCode,
+		arg.DestinationAccountNumber,
+		arg.DestinationAccountName,
+		arg.DestinationRecipientCode,
 	)
 	var i Transfer
 	err := row.Scan(
@@ -196,6 +265,14 @@ func (q *Queries) CreatePendingSalaryTransfer(ctx context.Context, arg CreatePen
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Environment,
+		&i.VerificationID,
+		&i.VerificationAttemptOrder,
+		&i.DestinationFingerprint,
+		&i.DestinationBankCode,
+		&i.DestinationAccountNumber,
+		&i.DestinationAccountName,
+		&i.DestinationRecipientCode,
+		&i.AuthorizedAt,
 	)
 	return i, err
 }
@@ -389,7 +466,7 @@ func (q *Queries) GetUserPayCycleByPeriod(ctx context.Context, arg GetUserPayCyc
 }
 
 const listSalaryExecutionTransfers = `-- name: ListSalaryExecutionTransfers :many
-SELECT id, user_id, split_execution_id, beneficiary_id, amount_kobo, currency, reference, provider, provider_reference, status, failure_reason, created_at, updated_at, environment
+SELECT id, user_id, split_execution_id, beneficiary_id, amount_kobo, currency, reference, provider, provider_reference, status, failure_reason, created_at, updated_at, environment, verification_id, verification_attempt_order, destination_fingerprint, destination_bank_code, destination_account_number, destination_account_name, destination_recipient_code, authorized_at
 FROM public.transfers
 WHERE user_id = $1
 AND split_execution_id = $2
@@ -426,6 +503,14 @@ func (q *Queries) ListSalaryExecutionTransfers(ctx context.Context, arg ListSala
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Environment,
+			&i.VerificationID,
+			&i.VerificationAttemptOrder,
+			&i.DestinationFingerprint,
+			&i.DestinationBankCode,
+			&i.DestinationAccountNumber,
+			&i.DestinationAccountName,
+			&i.DestinationRecipientCode,
+			&i.AuthorizedAt,
 		); err != nil {
 			return nil, err
 		}

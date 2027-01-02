@@ -209,20 +209,28 @@ type SplitRule struct {
 }
 
 type Transfer struct {
-	ID                pgtype.UUID        `json:"id"`
-	UserID            pgtype.UUID        `json:"user_id"`
-	SplitExecutionID  pgtype.UUID        `json:"split_execution_id"`
-	BeneficiaryID     pgtype.UUID        `json:"beneficiary_id"`
-	AmountKobo        int64              `json:"amount_kobo"`
-	Currency          string             `json:"currency"`
-	Reference         string             `json:"reference"`
-	Provider          string             `json:"provider"`
-	ProviderReference pgtype.Text        `json:"provider_reference"`
-	Status            string             `json:"status"`
-	FailureReason     pgtype.Text        `json:"failure_reason"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	Environment       string             `json:"environment"`
+	ID                       pgtype.UUID        `json:"id"`
+	UserID                   pgtype.UUID        `json:"user_id"`
+	SplitExecutionID         pgtype.UUID        `json:"split_execution_id"`
+	BeneficiaryID            pgtype.UUID        `json:"beneficiary_id"`
+	AmountKobo               int64              `json:"amount_kobo"`
+	Currency                 string             `json:"currency"`
+	Reference                string             `json:"reference"`
+	Provider                 string             `json:"provider"`
+	ProviderReference        pgtype.Text        `json:"provider_reference"`
+	Status                   string             `json:"status"`
+	FailureReason            pgtype.Text        `json:"failure_reason"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+	Environment              string             `json:"environment"`
+	VerificationID           pgtype.UUID        `json:"verification_id"`
+	VerificationAttemptOrder pgtype.Int8        `json:"verification_attempt_order"`
+	DestinationFingerprint   []byte             `json:"destination_fingerprint"`
+	DestinationBankCode      pgtype.Text        `json:"destination_bank_code"`
+	DestinationAccountNumber pgtype.Text        `json:"destination_account_number"`
+	DestinationAccountName   pgtype.Text        `json:"destination_account_name"`
+	DestinationRecipientCode pgtype.Text        `json:"destination_recipient_code"`
+	AuthorizedAt             pgtype.Timestamptz `json:"authorized_at"`
 }
 
 type User struct {

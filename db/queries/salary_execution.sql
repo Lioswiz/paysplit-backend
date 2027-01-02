@@ -109,7 +109,15 @@ INSERT INTO public.transfers (
     reference,
     provider,
     status,
-    environment
+    environment,
+    verification_id,
+    verification_attempt_order,
+    destination_fingerprint,
+    destination_bank_code,
+    destination_account_number,
+    destination_account_name,
+    destination_recipient_code,
+    authorized_at
 )
 SELECT
     se.user_id,
@@ -120,7 +128,15 @@ SELECT
     sqlc.arg(reference)::text,
     b.provider,
     'pending',
-    'sandbox'
+    'sandbox',
+    sqlc.arg(verification_id)::uuid,
+    sqlc.arg(verification_attempt_order)::bigint,
+    sqlc.arg(destination_fingerprint)::bytea,
+    b.bank_code,
+    b.account_number,
+    b.account_name,
+    b.recipient_code,
+    statement_timestamp()
 FROM public.split_executions se
 JOIN public.beneficiaries b
     ON b.user_id = se.user_id
@@ -131,6 +147,45 @@ AND se.status = 'processing'
 AND b.status = 'active'
 AND b.is_verified = TRUE
 AND b.provider = sqlc.arg(provider)::text
+AND b.provider = 'squad'
+AND b.bank_code = sqlc.arg(destination_bank_code)::text
+AND b.account_number = sqlc.arg(destination_account_number)::text
+AND b.account_name = sqlc.arg(destination_account_name)::text
+AND b.recipient_code = sqlc.arg(destination_recipient_code)::text
+AND EXISTS (
+    SELECT 1
+    FROM public.beneficiary_verifications v
+    WHERE v.id = sqlc.arg(verification_id)::uuid
+    AND v.user_id = b.user_id
+    AND v.beneficiary_id = b.id
+    AND v.provider = b.provider
+    AND v.environment = 'sandbox'
+    AND v.bank_code = b.bank_code
+    AND v.attempt_order = sqlc.arg(verification_attempt_order)::bigint
+    AND v.attempt_order > 0
+    AND v.details_fingerprint = sqlc.arg(destination_fingerprint)::bytea
+    AND octet_length(v.details_fingerprint) = 32
+    AND v.status = 'verified'
+    AND v.name_matched IS TRUE
+    AND v.failure_reason IS NULL
+    AND v.verified_at IS NOT NULL
+    AND isfinite(v.verified_at)
+    AND isfinite(v.created_at)
+    AND isfinite(v.updated_at)
+    AND v.verified_at >= v.created_at
+    AND v.updated_at >= v.verified_at
+    AND v.updated_at <= statement_timestamp()
+    AND v.verified_at > statement_timestamp() - INTERVAL '720 hours'
+    AND NOT EXISTS (
+        SELECT 1
+        FROM public.beneficiary_verifications newer
+        WHERE newer.user_id = v.user_id
+        AND newer.beneficiary_id = v.beneficiary_id
+        AND newer.provider = v.provider
+        AND newer.environment = v.environment
+        AND newer.attempt_order > v.attempt_order
+    )
+)
 AND b.recipient_code IS NOT NULL
 AND btrim(b.recipient_code) <> ''
 AND sqlc.arg(amount_kobo)::bigint > 0

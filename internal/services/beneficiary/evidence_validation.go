@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// ValidatePaymentEvidence must run within the financial
-// transaction while the beneficiary record is locked.
+// ValidatePaymentEvidence checks the current payment evidence.
+// The beneficiary must remain locked throughout the transaction.
 func ValidatePaymentEvidence(
 	ctx context.Context,
 	q *db.Queries,
@@ -20,9 +20,30 @@ func ValidatePaymentEvidence(
 	provider string,
 	environment string,
 ) error {
+	_, err := GetValidatedPaymentEvidence(
+		ctx,
+		q,
+		destination,
+		provider,
+		environment,
+	)
+	return err
+}
+
+// GetValidatedPaymentEvidence returns the exact verification
+// record after validating identity, freshness and fingerprint.
+// The beneficiary must remain locked throughout the transaction.
+// It does not independently authorize an external payout.
+func GetValidatedPaymentEvidence(
+	ctx context.Context,
+	q *db.Queries,
+	destination db.Beneficiary,
+	provider string,
+	environment string,
+) (db.BeneficiaryVerification, error) {
 
 	if q == nil {
-		return ErrBeneficiaryEvidence
+		return db.BeneficiaryVerification{}, ErrBeneficiaryEvidence
 	}
 
 	expected, err := DetailsFingerprint(
@@ -32,7 +53,7 @@ func ValidatePaymentEvidence(
 	)
 
 	if err != nil {
-		return err
+		return db.BeneficiaryVerification{}, err
 	}
 
 	evidence, err := q.GetLatestBeneficiaryVerification(
@@ -44,11 +65,11 @@ func ValidatePaymentEvidence(
 	)
 
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrBeneficiaryEvidence
+		return db.BeneficiaryVerification{}, ErrBeneficiaryEvidence
 	}
 
 	if err != nil {
-		return err
+		return db.BeneficiaryVerification{}, err
 	}
 
 	if !evidence.AttemptOrder.Valid ||
@@ -64,34 +85,34 @@ func ValidatePaymentEvidence(
 		!evidence.VerifiedAt.Valid ||
 		evidence.FailureReason.Valid ||
 		len(evidence.DetailsFingerprint) != 32 {
-		return ErrBeneficiaryEvidence
+		return db.BeneficiaryVerification{}, ErrBeneficiaryEvidence
 	}
 
 	databaseClock, err := q.GetBeneficiaryVerificationClock(ctx)
 
 	if err != nil {
-		return err
+		return db.BeneficiaryVerification{}, err
 	}
 
 	if !databaseClock.Valid ||
 		databaseClock.InfinityModifier != pgtype.Finite ||
 		databaseClock.Time.IsZero() {
-		return ErrBeneficiaryEvidence
+		return db.BeneficiaryVerification{}, ErrBeneficiaryEvidence
 	}
 
 	if err := ValidateVerificationFreshness(
 		evidence,
 		databaseClock.Time,
 	); err != nil {
-		return err
+		return db.BeneficiaryVerification{}, err
 	}
 
 	if subtle.ConstantTimeCompare(
 		expected,
 		evidence.DetailsFingerprint,
 	) != 1 {
-		return ErrBeneficiaryEvidence
+		return db.BeneficiaryVerification{}, ErrBeneficiaryEvidence
 	}
 
-	return nil
+	return evidence, nil
 }
