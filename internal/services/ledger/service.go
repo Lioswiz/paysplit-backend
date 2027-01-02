@@ -239,6 +239,29 @@ func postInTx(
 		return empty, err
 	}
 
+	for _, id := range ids {
+		account := accounts[id]
+
+		if account.WalletID.Valid {
+			var status string
+
+			err := tx.QueryRow(ctx, `
+                SELECT status
+                FROM public.wallets
+                WHERE id = $1
+                AND user_id = $2
+            `, account.WalletID, userID).Scan(&status)
+
+			if err != nil {
+				return empty, err
+			}
+
+			if status != "active" {
+				return empty, ErrInvalidTransaction
+			}
+		}
+	}
+
 	// Validate balances while affected accounts are locked.
 	for _, id := range ids {
 		balance, err := q.GetLedgerAccountBalance(ctx, id)

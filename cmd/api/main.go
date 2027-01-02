@@ -15,6 +15,7 @@ import (
 	"paysplit/internal/middleware"
 	"paysplit/internal/services/auth"
 	"paysplit/internal/services/kyc"
+	"paysplit/internal/services/wallet"
 
 	"github.com/gin-gonic/gin"
 )
@@ -71,6 +72,9 @@ func main() {
 		kycService,
 		sqlc.New(db),
 	)
+
+	walletService := wallet.NewService(db)
+	walletHandler := handlers.NewWalletHandler(walletService)
 
 	router := gin.Default()
 	router.SetTrustedProxies(nil)
@@ -132,6 +136,11 @@ func main() {
 		kycRoutes.GET("/sessions", kycHandler.ListSessions)
 		kycRoutes.GET("/sessions/:id", kycHandler.GetSession)
 	}
+
+	walletRoutes := api.Group("/wallets")
+	walletRoutes.Use(middleware.RequireAuth(authService))
+	walletRoutes.Use(middleware.EnsureProfile(sqlc.New(db)))
+	walletHandler.Register(walletRoutes)
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,

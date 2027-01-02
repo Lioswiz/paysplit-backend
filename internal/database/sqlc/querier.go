@@ -11,6 +11,7 @@ import (
 )
 
 type Querier interface {
+	ArchiveSavingsWallet(ctx context.Context, arg ArchiveSavingsWalletParams) (Wallet, error)
 	CountVerifiedKYCChecks(ctx context.Context, arg CountVerifiedKYCChecksParams) (int64, error)
 	CreateKYCSession(ctx context.Context, arg CreateKYCSessionParams) (KycSession, error)
 	CreateKYCVerification(ctx context.Context, arg CreateKYCVerificationParams) (KycVerification, error)
@@ -18,6 +19,8 @@ type Querier interface {
 	CreateLedgerEntry(ctx context.Context, arg CreateLedgerEntryParams) (LedgerEntry, error)
 	CreateLedgerTransaction(ctx context.Context, arg CreateLedgerTransactionParams) (LedgerTransaction, error)
 	CreateUserProfile(ctx context.Context, arg CreateUserProfileParams) (User, error)
+	CreateWallet(ctx context.Context, arg CreateWalletParams) (Wallet, error)
+	EnsureAvailableWallet(ctx context.Context, userID pgtype.UUID) (Wallet, error)
 	EnsureUserProfile(ctx context.Context, id pgtype.UUID) error
 	ExpireAbandonedKYCSessions(ctx context.Context, arg ExpireAbandonedKYCSessionsParams) error
 	GetKYCSession(ctx context.Context, arg GetKYCSessionParams) (KycSession, error)
@@ -28,14 +31,19 @@ type Querier interface {
 	GetLedgerTransactionByReference(ctx context.Context, reference string) (LedgerTransaction, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	GetUserKYCStatus(ctx context.Context, id pgtype.UUID) (GetUserKYCStatusRow, error)
+	GetUserWallet(ctx context.Context, arg GetUserWalletParams) (Wallet, error)
 	GetWalletLedgerAccount(ctx context.Context, arg GetWalletLedgerAccountParams) (LedgerAccount, error)
+	HasActiveWalletSplitRules(ctx context.Context, arg HasActiveWalletSplitRulesParams) (bool, error)
 	ListKYCSessionVerifications(ctx context.Context, arg ListKYCSessionVerificationsParams) ([]KycVerification, error)
 	ListLedgerAccountEntries(ctx context.Context, accountID pgtype.UUID) ([]LedgerEntry, error)
 	ListLedgerTransactionEntries(ctx context.Context, transactionID pgtype.UUID) ([]LedgerEntry, error)
 	ListUserKYCSessions(ctx context.Context, userID pgtype.UUID) ([]KycSession, error)
 	ListUserKYCVerifications(ctx context.Context, userID pgtype.UUID) ([]KycVerification, error)
 	ListUserLedgerAccounts(ctx context.Context, userID pgtype.UUID) ([]LedgerAccount, error)
+	ListUserWallets(ctx context.Context, userID pgtype.UUID) ([]Wallet, error)
 	LockLedgerAccount(ctx context.Context, id pgtype.UUID) (LedgerAccount, error)
+	LockUserWallet(ctx context.Context, arg LockUserWalletParams) (Wallet, error)
+	RenameSavingsWallet(ctx context.Context, arg RenameSavingsWalletParams) (Wallet, error)
 	UpdateKYCSessionStatus(ctx context.Context, arg UpdateKYCSessionStatusParams) (KycSession, error)
 	UpdateKYCVerificationResult(ctx context.Context, arg UpdateKYCVerificationResultParams) (KycVerification, error)
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error)
