@@ -60,6 +60,21 @@ func main() {
 	fmt.Println("Transactions found:", len(transactions))
 
 	for _, txn := range transactions {
+		verified, err := client.VerifyVirtualAccountTransaction(
+			ctx,
+			txn.Reference,
+			customerID,
+			account.VirtualAccountNumber,
+		)
+
+		if err != nil {
+			log.Fatal(err)
+		}
+
+		fmt.Println("PASS: Direct transaction verification")
+
+		txn = verified
+
 		if txn.VirtualAccountNumber !=
 			account.VirtualAccountNumber ||
 			txn.Customer.Identifier != customerID {
