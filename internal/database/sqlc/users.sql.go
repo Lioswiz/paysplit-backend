@@ -52,6 +52,17 @@ func (q *Queries) CreateUserProfile(ctx context.Context, arg CreateUserProfilePa
 	return i, err
 }
 
+const ensureUserProfile = `-- name: EnsureUserProfile :exec
+INSERT INTO public.users (id)
+VALUES ($1)
+ON CONFLICT (id) DO NOTHING
+`
+
+func (q *Queries) EnsureUserProfile(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, ensureUserProfile, id)
+	return err
+}
+
 const getUserByID = `-- name: GetUserByID :one
 SELECT id, first_name, last_name, phone_number, kyc_status, kyc_tier, account_status, created_at, updated_at
 FROM public.users

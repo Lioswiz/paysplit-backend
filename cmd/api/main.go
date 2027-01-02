@@ -8,8 +8,10 @@ import (
 
 	"paysplit/internal/config"
 	"paysplit/internal/database"
+	sqlc "paysplit/internal/database/sqlc"
 	"paysplit/internal/handlers"
 	"paysplit/internal/integrations/supabase"
+	"paysplit/internal/middleware"
 	"paysplit/internal/services/auth"
 
 	"github.com/gin-gonic/gin"
@@ -83,6 +85,23 @@ func main() {
 	{
 		authRoutes.POST("/register", authHandler.Register)
 		authRoutes.POST("/login", authHandler.Login)
+		authRoutes.POST("/reset-password", authHandler.ResetPassword)
+		authRoutes.POST("/forgot-password", authHandler.ForgotPassword)
+		authRoutes.POST("/refresh", authHandler.Refresh)
+		authRoutes.POST("/logout", authHandler.Logout)
+
+	}
+
+	protected := api.Group("/users")
+	protected.Use(middleware.RequireAuth(authService))
+	protected.Use(middleware.EnsureProfile(sqlc.New(db)))
+	{
+		protected.GET("/me", handlers.GetCurrentUser)
+		protected.PATCH(
+			"/me",
+			handlers.NewProfileHandler(sqlc.New(db)).UpdateProfile,
+		)
+
 	}
 
 	server := &http.Server{
