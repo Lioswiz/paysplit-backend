@@ -229,7 +229,7 @@ func TestPaymentPrerequisites(t *testing.T) {
 
 			tc.change(&b)
 
-			err := validatePaymentPrerequisites(
+			err := ValidatePaymentPrerequisites(
 				b,
 				ownerID,
 				beneficiaryID,
@@ -255,7 +255,7 @@ func TestPaymentPrerequisitesRejectZeroIdentifiers(t *testing.T) {
 
 	b.UserID = zero
 
-	err := validatePaymentPrerequisites(
+	err := ValidatePaymentPrerequisites(
 		b,
 		zero,
 		b.ID,
@@ -269,7 +269,7 @@ func TestPaymentPrerequisitesRejectZeroIdentifiers(t *testing.T) {
 	b = paymentTestBeneficiary()
 	b.ID = zero
 
-	err = validatePaymentPrerequisites(
+	err = ValidatePaymentPrerequisites(
 		b,
 		b.UserID,
 		zero,
@@ -292,7 +292,7 @@ func TestPaymentPrerequisitesRejectProviderMismatch(t *testing.T) {
 		" squad",
 		"squad ",
 	} {
-		err := validatePaymentPrerequisites(
+		err := ValidatePaymentPrerequisites(
 			b,
 			b.UserID,
 			b.ID,

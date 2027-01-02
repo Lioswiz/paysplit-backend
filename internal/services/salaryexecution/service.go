@@ -6,6 +6,7 @@ import (
 	"time"
 
 	db "paysplit/internal/database/sqlc"
+	"paysplit/internal/services/beneficiary"
 	"paysplit/internal/services/kyc"
 	"paysplit/internal/services/ledger"
 	"paysplit/internal/services/splitengine"
@@ -286,25 +287,32 @@ func executeInTx(
 			savings[allocation.WalletID] = account
 
 		case "beneficiary":
-			var beneficiary pgtype.UUID
 
-			err := tx.QueryRow(ctx, `
-                SELECT id FROM public.beneficiaries
-                WHERE id = $1 AND user_id = $2
-                AND status = 'active'
-                AND is_verified = TRUE
-                AND provider = $3
-                AND recipient_code IS NOT NULL
-                AND btrim(recipient_code) <> ''
-                FOR UPDATE
-            `, allocation.BeneficiaryID,
-				userID, income.Provider).Scan(&beneficiary)
+			destination, err := q.LockUserBeneficiary(
+				ctx,
+				db.LockUserBeneficiaryParams{
+					ID:     allocation.BeneficiaryID,
+					UserID: userID,
+				},
+			)
 
 			if errors.Is(err, pgx.ErrNoRows) {
 				return Result{}, ErrDestinationUnavailable
 			}
+
 			if err != nil {
 				return Result{}, err
+			}
+
+			// Validate the locked beneficiary before reserving funds.
+			// These prerequisites do not independently authorize payout.
+			if err := beneficiary.ValidatePaymentPrerequisites(
+				destination,
+				userID,
+				allocation.BeneficiaryID,
+				income.Provider,
+			); err != nil {
+				return Result{}, ErrDestinationUnavailable
 			}
 
 			transfers = append(transfers, allocation)
