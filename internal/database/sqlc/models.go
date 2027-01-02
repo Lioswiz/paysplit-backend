@@ -70,6 +70,17 @@ type IncomeEvent struct {
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 }
 
+type KycSession struct {
+	ID          pgtype.UUID        `json:"id"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	Provider    string             `json:"provider"`
+	Environment string             `json:"environment"`
+	Status      string             `json:"status"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	CompletedAt pgtype.Timestamptz `json:"completed_at"`
+}
+
 type KycVerification struct {
 	ID                pgtype.UUID        `json:"id"`
 	UserID            pgtype.UUID        `json:"user_id"`
@@ -81,6 +92,10 @@ type KycVerification struct {
 	VerifiedAt        pgtype.Timestamptz `json:"verified_at"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	SessionID         pgtype.UUID        `json:"session_id"`
+	Environment       string             `json:"environment"`
+	ResponseCode      pgtype.Text        `json:"response_code"`
+	ConfidenceScore   pgtype.Float8      `json:"confidence_score"`
 }
 
 type LedgerAccount struct {

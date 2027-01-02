@@ -10,9 +10,11 @@ import (
 	"paysplit/internal/database"
 	sqlc "paysplit/internal/database/sqlc"
 	"paysplit/internal/handlers"
+	"paysplit/internal/integrations/prembly"
 	"paysplit/internal/integrations/supabase"
 	"paysplit/internal/middleware"
 	"paysplit/internal/services/auth"
+	"paysplit/internal/services/kyc"
 
 	"github.com/gin-gonic/gin"
 )
@@ -52,6 +54,23 @@ func main() {
 
 	authService := auth.NewService(supabaseClient)
 	authHandler := handlers.NewAuthHandler(authService)
+
+	premblyClient, err := prembly.NewClient(
+		cfg.PremblyBaseURL,
+		cfg.PremblySecretKey,
+		cfg.PremblyMode,
+	)
+
+	if err != nil {
+		log.Fatal("Invalid Prembly sandbox configuration")
+	}
+
+	kycService := kyc.NewService(db, premblyClient)
+
+	kycHandler := handlers.NewKYCHandler(
+		kycService,
+		sqlc.New(db),
+	)
 
 	router := gin.Default()
 	router.SetTrustedProxies(nil)
@@ -104,12 +123,22 @@ func main() {
 
 	}
 
+	kycRoutes := api.Group("/kyc")
+	kycRoutes.Use(middleware.RequireAuth(authService))
+	kycRoutes.Use(middleware.EnsureProfile(sqlc.New(db)))
+	{
+		kycRoutes.POST("/verify", kycHandler.Verify)
+		kycRoutes.GET("/status", kycHandler.Status)
+		kycRoutes.GET("/sessions", kycHandler.ListSessions)
+		kycRoutes.GET("/sessions/:id", kycHandler.GetSession)
+	}
+
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		WriteTimeout:      130 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
