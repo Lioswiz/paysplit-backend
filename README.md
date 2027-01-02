@@ -30,22 +30,22 @@ Health & readiness endpoints:
 - `GET /api/v1/health`
 - `GET /api/v1/ready`
 
-## Implemented Capabilities (FR-01–FR-33)
+## Implemented Capabilities (FR-01-FR-33)
 
-- **Onboarding & Auth (`FR-01`–`FR-03`):** Register (full profile & confirm password), email verification resend, login, refresh, logout, forgot/reset password, country-validated phone numbers, onboarding status tracker.
-- **KYC & Salary Accounts (`FR-04`–`FR-08`):** Prembly Nigerian BVN/NIN/liveness/face match, normalized KYC statuses & next actions, tier limits, dedicated sandbox collection account, expected monthly salary day (1–31 with short-month clamping; estimate only).
-- **Wallets (`FR-09`–`FR-11`):** Categories, optional informational targets, progress calculation, totals, linked rule, activity; `FR-11` wallet return explicitly returns `501 WALLET_RETURN_UNAVAILABLE` for unsupported providers (never simulated).
-- **Beneficiaries (`FR-12`–`FR-13`):** Categories, optional narration, masked account numbers, Squad bank verification, automatic revalidation reset when critical bank details change, linked rule and transfer history.
-- **Split Rules (`FR-14`–`FR-17`):** Fixed & percentage rules (percentage always uses original confirmed salary), priority `1`–`10`, tie-break by earlier creation, one rule per destination, draft/active/paused/deleted lifecycle, explicit activation review, per-rule history.
-- **Financial Engine & Reporting (`FR-18`–`FR-23`, `FR-27`–`FR-28`):** Balanced immutable double-entry ledger, skip-on-insufficient-funds evaluator (no partial fills, remainder stays in salary account), manual Run Now review/execute, dashboard read model, execution breakdown, paginated/filterable/searchable central transactions, authoritative receipts (successful only), reconciled CSV & PDF statements, payout settle/release/reverse/requery lifecycle.
-- **Notifications, Security & Admin (`FR-24`–`FR-26`, `FR-29`–`FR-33`):** In-app + email sender port with preferences, mandatory notices & deduplication; rate limiting, security headers, request IDs, structured `slog` logs, PII-redacting audit logs, privacy data export, account closure preserving records; isolated admin auth, RBAC, platform overview, user inspection, salary transactions, and eligible sandbox test pay-ins.
+- **Onboarding & Auth (`FR-01`-`FR-03`):** Register (full profile & confirm password), email verification resend, login, refresh, logout, forgot/reset password, country-validated phone numbers, onboarding status tracker.
+- **KYC & Salary Accounts (`FR-04`-`FR-08`):** Prembly Nigerian BVN/NIN/liveness/face match, normalized KYC statuses & next actions, tier limits, dedicated sandbox collection account, expected monthly salary day (1-31 with short-month clamping; estimate only).
+- **Wallets (`FR-09`-`FR-11`):** Categories, optional informational targets, progress calculation, totals, linked rule, activity; `FR-11` wallet return explicitly returns `501 WALLET_RETURN_UNAVAILABLE` for unsupported providers (never simulated).
+- **Beneficiaries (`FR-12`-`FR-13`):** Categories, optional narration, masked account numbers, Squad bank verification, automatic revalidation reset when critical bank details change, linked rule and transfer history.
+- **Split Rules (`FR-14`-`FR-17`):** Fixed & percentage rules (percentage always uses original confirmed salary), priority `1`-`10`, tie-break by earlier creation, one rule per destination, draft/active/paused/deleted lifecycle, explicit activation review, per-rule history.
+- **Financial Engine & Reporting (`FR-18`-`FR-23`, `FR-27`-`FR-28`):** Balanced immutable double-entry ledger, skip-on-insufficient-funds evaluator (no partial fills, remainder stays in salary account), manual Run Now review/execute, dashboard read model, execution breakdown, paginated/filterable/searchable central transactions, authoritative receipts (successful only), reconciled CSV & PDF statements, payout settle/release/reverse/requery lifecycle.
+- **Notifications, Security & Admin (`FR-24`-`FR-26`, `FR-29`-`FR-33`):** In-app + email sender port with preferences, mandatory notices & deduplication; rate limiting, security headers, request IDs, structured `slog` logs, PII-redacting audit logs, privacy data export, account closure preserving records; isolated admin auth, RBAC, platform overview, user inspection, salary transactions, and eligible sandbox test pay-ins.
 
 ## Documentation & Submission Artifacts
 
 - [OpenAPI 3.1 Specification](docs/openapi.yaml)
 - [Postman Collection](docs/PaySplit.postman_collection.json)
 - [Tool-Choice Writeup](docs/tool-choice-writeup.md)
-- [3–5 Minute Demo Script](docs/demo-script.md)
+- [3-5 Minute Demo Script](docs/demo-script.md)
 - [Handover & Requirements Checklist](docs/handover-checklist.md)
 - [Worker Deployment Guide](docs/worker-deployment.md)
 - [Dockerfile](Dockerfile) & [Render Blueprint](render.yaml)

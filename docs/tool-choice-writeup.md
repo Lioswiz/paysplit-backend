@@ -1,9 +1,9 @@
-# PaySplit Backend — Tool-Choice Writeup
+# PaySplit Backend - Tool-Choice Writeup
 
 Prepared for the Talent Nation Go Backend Assessment (December 2026).
 
 ## Language & Runtime: Go 1.25
-- **Rationale:** Strong static typing, predictable memory usage, fast single-binary deployments, first-class concurrency primitives for background webhook/settlement workers, and strict explicit error handling — ideal for financial software.
+- **Rationale:** Strong static typing, predictable memory usage, fast single-binary deployments, first-class concurrency primitives for background webhook/settlement workers, and strict explicit error handling - ideal for financial software.
 - **Trade-off:** More verbose DTO/SQL mapping than dynamically typed frameworks, mitigated by `sqlc` and structured service layers.
 
 ## HTTP Framework: Gin (`github.com/gin-gonic/gin`)
