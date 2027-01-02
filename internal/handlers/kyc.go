@@ -179,7 +179,22 @@ func (h *KYCHandler) Status(c *gin.Context) {
 		},
 	)
 
+	eligibility, eligibilityErr := kyc.GetEligibility(
+		ctx,
+		h.queries,
+		userID,
+	)
+
+	if eligibilityErr != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"error": "Unable to determine financial eligibility",
+		})
+		return
+	}
+
 	response := gin.H{
+		"sandbox_eligibility":       eligibility,
+		"sandbox_kyc_tier":          eligibility.Tier,
 		"kyc_status":                profile.KycStatus,
 		"kyc_tier":                  profile.KycTier,
 		"environment":               kyc.Environment,
