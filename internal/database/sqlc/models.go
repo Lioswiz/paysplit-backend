@@ -55,6 +55,7 @@ type CollectionAccount struct {
 	Status            string             `json:"status"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	Environment       string             `json:"environment"`
 }
 
 type IncomeEvent struct {
@@ -68,6 +69,11 @@ type IncomeEvent struct {
 	Status              string             `json:"status"`
 	ReceivedAt          pgtype.Timestamptz `json:"received_at"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	Environment         string             `json:"environment"`
+	FeeKobo             int64              `json:"fee_kobo"`
+	NetAmountKobo       int64              `json:"net_amount_kobo"`
+	SettlementStatus    string             `json:"settlement_status"`
+	SettledAt           pgtype.Timestamptz `json:"settled_at"`
 }
 
 type KycSession struct {
@@ -197,6 +203,7 @@ type Transfer struct {
 	FailureReason     pgtype.Text        `json:"failure_reason"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	Environment       string             `json:"environment"`
 }
 
 type User struct {
