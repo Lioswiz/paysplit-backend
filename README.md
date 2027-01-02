@@ -14,7 +14,7 @@ on user-defined allocation rules.
 - sqlc
 - Goose
 - Supabase Auth
-- Dojah KYC
+- Prembly (IdentityPass) KYC
 - Payment Sandbox
 
 ## Development Setup
