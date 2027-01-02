@@ -1,0 +1,171 @@
+{
+  "info": {
+    "name": "PaySplit Backend API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Core customer, financial, reporting, notification, and isolated admin API flows for PaySplit (sandbox only)."
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080/api/v1" },
+    { "key": "customerToken", "value": "" },
+    { "key": "adminToken", "value": "" },
+    { "key": "walletId", "value": "" },
+    { "key": "beneficiaryId", "value": "" },
+    { "key": "ruleId", "value": "" },
+    { "key": "incomeEventId", "value": "" },
+    { "key": "executionId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health & Meta",
+      "item": [
+        { "name": "Health Check", "request": { "method": "GET", "url": "{{baseUrl}}/health" } },
+        { "name": "Readiness Check", "request": { "method": "GET", "url": "{{baseUrl}}/ready" } },
+        { "name": "Supported Countries", "request": { "method": "GET", "url": "{{baseUrl}}/meta/countries" } }
+      ]
+    },
+    {
+      "name": "Customer Auth & Onboarding",
+      "item": [
+        {
+          "name": "Register (Full)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/register-full",
+            "body": { "mode": "raw", "raw": "{\"first_name\":\"Terna\",\"last_name\":\"Kp\",\"email\":\"user@example.com\",\"password\":\"StrongPass1\",\"confirm_password\":\"StrongPass1\"}" }
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\"email\":\"user@example.com\",\"password\":\"StrongPass1\"}" }
+          }
+        },
+        {
+          "name": "Update Country & Phone",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/users/me/country",
+            "body": { "mode": "raw", "raw": "{\"country_code\":\"NG\",\"phone_number\":\"+2348012345678\"}" }
+          }
+        },
+        {
+          "name": "Set Expected Salary Day",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/settings/salary-schedule",
+            "body": { "mode": "raw", "raw": "{\"expected_salary_day\":28}" }
+          }
+        },
+        {
+          "name": "Onboarding Status",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+            "url": "{{baseUrl}}/users/me/onboarding"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Wallets, Beneficiaries & Split Rules",
+      "item": [
+        {
+          "name": "Create Detailed Wallet",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/wallets/detailed",
+            "body": { "mode": "raw", "raw": "{\"name\":\"Emergency Fund\",\"category\":\"emergency\",\"target_amount_kobo\":50000000,\"description\":\"6 months expenses\"}" }
+          }
+        },
+        {
+          "name": "Wallet Details",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+            "url": "{{baseUrl}}/wallets/{{walletId}}/details"
+          }
+        },
+        {
+          "name": "Create Detailed Beneficiary",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/beneficiaries/detailed",
+            "body": { "mode": "raw", "raw": "{\"name\":\"Mum\",\"category\":\"family\",\"bank_name\":\"GTBank\",\"bank_code\":\"000013\",\"account_name\":\"Jane Doe\",\"account_number\":\"0123456789\",\"narration\":\"Monthly support\"}" }
+          }
+        },
+        {
+          "name": "Preview Split Allocation (NGN 600,000)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/split-rules/preview",
+            "body": { "mode": "raw", "raw": "{\"income_kobo\":60000000}" }
+          }
+        },
+        {
+          "name": "Activate Split Rule",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/split-rules/{{ruleId}}/activate",
+            "body": { "mode": "raw", "raw": "{\"confirmed\":true}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Dashboard, Executions, Statements & Notifications",
+      "item": [
+        { "name": "Dashboard", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/dashboard" } },
+        { "name": "Review Run Now", "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/executions/run-now/review" } },
+        { "name": "Transactions History", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/transactions?limit=25&offset=0" } },
+        { "name": "Download CSV Statement", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/statements?format=csv" } },
+        { "name": "Download PDF Statement", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/statements?format=pdf" } },
+        { "name": "Notifications", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }], "url": "{{baseUrl}}/notifications" } }
+      ]
+    },
+    {
+      "name": "Admin (Isolated Auth)",
+      "item": [
+        {
+          "name": "Admin Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/admin/auth/login",
+            "body": { "mode": "raw", "raw": "{\"email\":\"admin@paysplit.example\",\"password\":\"AdminPass123\"}" }
+          }
+        },
+        { "name": "Admin Overview", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/admin/overview" } },
+        { "name": "Admin Users", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/admin/users" } },
+        { "name": "Admin Audit Logs", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/admin/audit-logs" } }
+      ]
+    }
+  ]
+}

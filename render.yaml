@@ -1,0 +1,56 @@
+services:
+  - type: web
+    name: paysplit-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: PORT
+        value: "8080"
+      - key: KYC_PROVIDER
+        value: prembly
+      - key: PREMBLY_MODE
+        value: sandbox
+      - key: SQUAD_MODE
+        value: sandbox
+      - key: SQUAD_BASE_URL
+        value: https://sandbox-api-d.squadco.com
+      - key: ENABLE_SANDBOX_SALARY_EXECUTION
+        value: "0"
+      - key: ENABLE_SQUAD_WEBHOOKS
+        value: "0"
+      - key: ENABLE_SANDBOX_BENEFICIARY_VERIFICATION
+        value: "0"
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: PREMBLY_SECRET_KEY
+        sync: false
+      - key: SQUAD_SECRET_KEY
+        sync: false
+
+  - type: worker
+    name: paysplit-worker
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerCommand: /app/paysplit-worker
+    envVars:
+      - key: ENABLE_AUTOMATIC_SALARY_EXECUTION
+        value: "0"
+      - key: SQUAD_MODE
+        value: sandbox
+      - key: SQUAD_BASE_URL
+        value: https://sandbox-api-d.squadco.com
+      - key: WEBHOOK_WORKER_POLL_SECONDS
+        value: "5"
+      - key: DATABASE_URL
+        sync: false
+      - key: SQUAD_SECRET_KEY
+        sync: false

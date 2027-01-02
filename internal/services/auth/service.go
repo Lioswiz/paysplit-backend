@@ -97,3 +97,37 @@ func (s *Service) Logout(
 
 	return err
 }
+
+
+// ResendVerification triggers a rate-limited email verification resend via Supabase Auth (FR-01).
+func (s *Service) ResendVerification(ctx context.Context, email string) error {
+	_, err := s.client.Request(
+		ctx,
+		http.MethodPost,
+		"/resend",
+		"",
+		map[string]string{
+			"type":  "signup",
+			"email": email,
+		},
+	)
+	return err
+}
+
+// RegisterWithMetadata creates a Supabase Auth user with optional first/last name metadata (FR-01).
+func (s *Service) RegisterWithMetadata(
+	ctx context.Context,
+	email, password, firstName, lastName string,
+) (json.RawMessage, error) {
+	payload := map[string]any{
+		"email":    email,
+		"password": password,
+	}
+	if firstName != "" || lastName != "" {
+		payload["data"] = map[string]string{
+			"first_name": firstName,
+			"last_name":  lastName,
+		}
+	}
+	return s.client.Request(ctx, http.MethodPost, "/signup", "", payload)
+}

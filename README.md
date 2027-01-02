@@ -1,160 +1,63 @@
 # PaySplit Backend
 
-PaySplit is a financial technology backend that
-automatically distributes incoming salary into
-savings wallets and beneficiary accounts based
-on user-defined allocation rules.
+PaySplit is a sandbox-only Go fintech backend that automatically distributes confirmed incoming salary into savings wallets and verified beneficiary accounts using user-defined allocation rules and an immutable double-entry ledger.
 
 ## Technology Stack
 
-- Golang
-- Gin
-- PostgreSQL
-- pgx
-- sqlc
-- Goose
-- Supabase Auth
-- Prembly (IdentityPass) KYC
-- Payment Sandbox
+- **Language / HTTP:** Go 1.25, Gin
+- **Database / Access:** PostgreSQL, `pgx/v5`, `sqlc`, Goose (17 migrations)
+- **Authentication:** Supabase Auth (customers) + isolated PBKDF2-SHA256 session RBAC (admins)
+- **Providers (Sandbox Only):** Prembly (BVN/NIN/liveness/face match) & Squad (virtual accounts, v2 webhooks, bank account lookup)
+- **Statements:** Pure-Go CSV (formula-injection safe) and PDF 1.4 generator
 
-## Development Setup
+## Quick Start
 
-Clone the repository and install dependencies:
+```bash
+cp .env.example .env
+# Fill in DATABASE_URL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, PREMBLY_SECRET_KEY, SQUAD_SECRET_KEY
+goose -dir db/migrations postgres "$DATABASE_URL" up
+go mod download
+go run ./cmd/api
+```
 
-    go mod download
+Run the background webhook/settlement worker (disabled by default):
 
-Create your environment configuration:
+```bash
+go run ./cmd/worker
+```
 
-    cp .env.example .env
+Health & readiness endpoints:
+- `GET /api/v1/health`
+- `GET /api/v1/ready`
 
-Start the application:
+## Implemented Capabilities (FR-01–FR-33)
 
-    go run ./cmd/api
+- **Onboarding & Auth (`FR-01`–`FR-03`):** Register (full profile & confirm password), email verification resend, login, refresh, logout, forgot/reset password, country-validated phone numbers, onboarding status tracker.
+- **KYC & Salary Accounts (`FR-04`–`FR-08`):** Prembly Nigerian BVN/NIN/liveness/face match, normalized KYC statuses & next actions, tier limits, dedicated sandbox collection account, expected monthly salary day (1–31 with short-month clamping; estimate only).
+- **Wallets (`FR-09`–`FR-11`):** Categories, optional informational targets, progress calculation, totals, linked rule, activity; `FR-11` wallet return explicitly returns `501 WALLET_RETURN_UNAVAILABLE` for unsupported providers (never simulated).
+- **Beneficiaries (`FR-12`–`FR-13`):** Categories, optional narration, masked account numbers, Squad bank verification, automatic revalidation reset when critical bank details change, linked rule and transfer history.
+- **Split Rules (`FR-14`–`FR-17`):** Fixed & percentage rules (percentage always uses original confirmed salary), priority `1`–`10`, tie-break by earlier creation, one rule per destination, draft/active/paused/deleted lifecycle, explicit activation review, per-rule history.
+- **Financial Engine & Reporting (`FR-18`–`FR-23`, `FR-27`–`FR-28`):** Balanced immutable double-entry ledger, skip-on-insufficient-funds evaluator (no partial fills, remainder stays in salary account), manual Run Now review/execute, dashboard read model, execution breakdown, paginated/filterable/searchable central transactions, authoritative receipts (successful only), reconciled CSV & PDF statements, payout settle/release/reverse/requery lifecycle.
+- **Notifications, Security & Admin (`FR-24`–`FR-26`, `FR-29`–`FR-33`):** In-app + email sender port with preferences, mandatory notices & deduplication; rate limiting, security headers, request IDs, structured `slog` logs, PII-redacting audit logs, privacy data export, account closure preserving records; isolated admin auth, RBAC, platform overview, user inspection, salary transactions, and eligible sandbox test pay-ins.
 
-## API Health Check
+## Documentation & Submission Artifacts
 
-    GET /api/v1/health
+- [OpenAPI 3.1 Specification](docs/openapi.yaml)
+- [Postman Collection](docs/PaySplit.postman_collection.json)
+- [Tool-Choice Writeup](docs/tool-choice-writeup.md)
+- [3–5 Minute Demo Script](docs/demo-script.md)
+- [Handover & Requirements Checklist](docs/handover-checklist.md)
+- [Worker Deployment Guide](docs/worker-deployment.md)
+- [Dockerfile](Dockerfile) & [Render Blueprint](render.yaml)
 
-## Project Status
+## Testing & Verification
 
-Under active development.
+```bash
+go build ./...
+go vet ./...
+go vet -tags=paysplit_integration ./...
+go test ./... -count=1
+```
 
-## Security
-
-All payment operations will use sandbox
-environments. No real money will be transferred.
-
-## Backend Architecture
-
-PaySplit operates through two independent Go services.
-
-- API service for authenticated requests and webhook reception.
-- Background worker for settlement verification and automatic salary processing.
-
-Both services use PostgreSQL for persistent financial records.
-
-## Implemented Features
-
-- User authentication and profile management
-- KYC verification
-- Wallet management
-- Beneficiary management
-- Percentage and fixed salary allocation rules
-- Double-entry financial ledger
-- Automatic salary execution
-- Squad sandbox integration
-- Authenticated webhook processing
-- Settlement recovery
-- Beneficiary fund reservation
-- Duplicate transaction prevention
-- Concurrent worker claim protection
-- Financial replay protection
-
-## Background Worker
-
-Build the worker:
-
-    go build -o ./bin/paysplit-worker ./cmd/worker
-
-Run the worker:
-
-    go run ./cmd/worker
-
-Automatic salary execution is disabled by default.
-
-See the [Worker Deployment Guide](docs/worker-deployment.md).
-
-## Financial Safety
-
-The backend includes safeguards against duplicate
-income recording, duplicate wallet credits, stale
-processing claims and duplicate beneficiary reservations.
-
-Unsettled payments are deferred for verification.
-
-Frozen payments and uncertain settlement evidence
-are routed for reconciliation.
-
-Beneficiary reservations remain pending until
-external bank payout is confirmed.
-
-## Example Salary Allocation
-
-| Description | Amount |
-|---|---:|
-| Gross salary | NGN 600,100 |
-| Provider fee | NGN 100 |
-| Net salary | NGN 600,000 |
-| Savings allocation | NGN 120,000 |
-| Available wallet | NGN 380,000 |
-| Beneficiary reservation | NGN 100,000 |
-
-This scenario has been validated using synthetic
-PostgreSQL integration tests.
-
-## Testing
-
-Run unit tests:
-
-    go test ./... -count=1
-
-Run static analysis:
-
-    go vet ./...
-    go vet -tags=paysplit_integration ./...
-
-Verify builds:
-
-    go build ./...
-
-Database integration tests require an explicitly
-configured test environment.
-
-## Continuous Integration
-
-GitHub Actions is configured to perform automated
-dependency verification, testing, static analysis,
-integration test compilation and Linux builds.
-
-## API Readiness
-
-    GET /api/v1/ready
-
-## Remaining Development
-
-- Actual sandbox settlement verification
-- External beneficiary bank payouts
-- Transfer recovery and reconciliation
-- Automatic scheduling verification
-- Notification services
-- Security hardening
-- API documentation
-- Hosted deployment and verification
-- Final backend demonstration
-
-## Project Scope
-
-This repository contains the PaySplit backend API
-and background processing services.
-
-Live financial transactions are not enabled.
+Database integration tests require an explicitly configured isolated PostgreSQL test environment.
+All financial execution flags default to disabled (`0`) for safety; no real money is moved.
