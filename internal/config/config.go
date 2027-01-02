@@ -7,10 +7,12 @@ import (
 )
 
 type Config struct {
-	AppName     string
-	AppEnv      string
-	Port        string
-	DatabaseURL string
+	AppName                string
+	AppEnv                 string
+	Port                   string
+	DatabaseURL            string
+	SupabaseURL            string
+	SupabasePublishableKey string
 }
 
 func Load() Config {
@@ -21,6 +23,10 @@ func Load() Config {
 		AppEnv:      getEnv("APP_ENV", "development"),
 		Port:        getEnv("PORT", "8080"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
+		SupabaseURL: os.Getenv("SUPABASE_URL"),
+		SupabasePublishableKey: os.Getenv(
+			"SUPABASE_PUBLISHABLE_KEY",
+		),
 	}
 }
 
