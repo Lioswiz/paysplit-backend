@@ -130,6 +130,7 @@ type LedgerTransaction struct {
 	Description     string             `json:"description"`
 	TransactionType string             `json:"transaction_type"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	PostingXid      string             `json:"posting_xid"`
 }
 
 type Notification struct {

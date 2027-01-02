@@ -11,10 +11,12 @@ import (
 )
 
 type Querier interface {
+	ActivateCollectionAccount(ctx context.Context, arg ActivateCollectionAccountParams) (CollectionAccount, error)
 	ArchiveBeneficiary(ctx context.Context, arg ArchiveBeneficiaryParams) (Beneficiary, error)
 	ArchiveSavingsWallet(ctx context.Context, arg ArchiveSavingsWalletParams) (Wallet, error)
 	CountVerifiedKYCChecks(ctx context.Context, arg CountVerifiedKYCChecksParams) (int64, error)
 	CreateBeneficiary(ctx context.Context, arg CreateBeneficiaryParams) (Beneficiary, error)
+	CreateCollectionAccount(ctx context.Context, arg CreateCollectionAccountParams) (CollectionAccount, error)
 	CreateKYCSession(ctx context.Context, arg CreateKYCSessionParams) (KycSession, error)
 	CreateKYCVerification(ctx context.Context, arg CreateKYCVerificationParams) (KycVerification, error)
 	CreateLedgerAccount(ctx context.Context, arg CreateLedgerAccountParams) (LedgerAccount, error)
@@ -23,11 +25,14 @@ type Querier interface {
 	CreateSplitRule(ctx context.Context, arg CreateSplitRuleParams) (SplitRule, error)
 	CreateUserProfile(ctx context.Context, arg CreateUserProfileParams) (User, error)
 	CreateWallet(ctx context.Context, arg CreateWalletParams) (Wallet, error)
+	DeactivateCollectionAccount(ctx context.Context, arg DeactivateCollectionAccountParams) (CollectionAccount, error)
 	DeactivateSplitRule(ctx context.Context, arg DeactivateSplitRuleParams) (SplitRule, error)
 	EnsureAvailableWallet(ctx context.Context, userID pgtype.UUID) (Wallet, error)
 	EnsureUserProfile(ctx context.Context, id pgtype.UUID) error
 	ExpireAbandonedKYCSessions(ctx context.Context, arg ExpireAbandonedKYCSessionsParams) error
 	GetActivePercentageTotal(ctx context.Context, userID pgtype.UUID) (int64, error)
+	GetCollectionAccountByBankDetails(ctx context.Context, arg GetCollectionAccountByBankDetailsParams) (CollectionAccount, error)
+	GetCollectionAccountByProviderReference(ctx context.Context, arg GetCollectionAccountByProviderReferenceParams) (CollectionAccount, error)
 	GetKYCSession(ctx context.Context, arg GetKYCSessionParams) (KycSession, error)
 	GetLatestKYCSession(ctx context.Context, arg GetLatestKYCSessionParams) (KycSession, error)
 	GetLedgerAccountBalance(ctx context.Context, accountID pgtype.UUID) (GetLedgerAccountBalanceRow, error)
@@ -37,6 +42,7 @@ type Querier interface {
 	GetOtherActivePercentageTotal(ctx context.Context, arg GetOtherActivePercentageTotalParams) (int64, error)
 	GetUserBeneficiary(ctx context.Context, arg GetUserBeneficiaryParams) (Beneficiary, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
+	GetUserCollectionAccount(ctx context.Context, userID pgtype.UUID) (CollectionAccount, error)
 	GetUserKYCStatus(ctx context.Context, id pgtype.UUID) (GetUserKYCStatusRow, error)
 	GetUserSplitRule(ctx context.Context, arg GetUserSplitRuleParams) (SplitRule, error)
 	GetUserWallet(ctx context.Context, arg GetUserWalletParams) (Wallet, error)
@@ -57,6 +63,7 @@ type Querier interface {
 	LockLedgerAccount(ctx context.Context, id pgtype.UUID) (LedgerAccount, error)
 	LockSplitRuleOwner(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
 	LockUserBeneficiary(ctx context.Context, arg LockUserBeneficiaryParams) (Beneficiary, error)
+	LockUserCollectionAccount(ctx context.Context, userID pgtype.UUID) (CollectionAccount, error)
 	LockUserSplitRule(ctx context.Context, arg LockUserSplitRuleParams) (SplitRule, error)
 	LockUserWallet(ctx context.Context, arg LockUserWalletParams) (Wallet, error)
 	RenameBeneficiary(ctx context.Context, arg RenameBeneficiaryParams) (Beneficiary, error)
