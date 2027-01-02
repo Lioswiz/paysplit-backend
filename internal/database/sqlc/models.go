@@ -42,6 +42,22 @@ type Beneficiary struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type BeneficiaryVerification struct {
+	ID            pgtype.UUID        `json:"id"`
+	UserID        pgtype.UUID        `json:"user_id"`
+	BeneficiaryID pgtype.UUID        `json:"beneficiary_id"`
+	Provider      string             `json:"provider"`
+	Environment   string             `json:"environment"`
+	BankCode      string             `json:"bank_code"`
+	RequestID     pgtype.UUID        `json:"request_id"`
+	Status        string             `json:"status"`
+	NameMatched   pgtype.Bool        `json:"name_matched"`
+	FailureReason pgtype.Text        `json:"failure_reason"`
+	VerifiedAt    pgtype.Timestamptz `json:"verified_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
 type CollectionAccount struct {
 	ID                pgtype.UUID        `json:"id"`
 	UserID            pgtype.UUID        `json:"user_id"`
