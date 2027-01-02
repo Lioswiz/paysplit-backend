@@ -15,6 +15,7 @@ import (
 	"paysplit/internal/middleware"
 	"paysplit/internal/services/auth"
 	"paysplit/internal/services/beneficiary"
+	"paysplit/internal/services/collectionaccount"
 	"paysplit/internal/services/kyc"
 	"paysplit/internal/services/splitrule"
 	"paysplit/internal/services/wallet"
@@ -159,7 +160,25 @@ func main() {
 	splitRuleRoutes.Use(middleware.RequireAuth(authService))
 	splitRuleRoutes.Use(middleware.EnsureProfile(sqlc.New(db)))
 	splitRuleHandler.Register(splitRuleRoutes)
+	collectionAccountService := collectionaccount.NewService(
+		sqlc.New(db),
+	)
 
+	collectionAccountHandler := handlers.NewCollectionAccountHandler(
+		collectionAccountService,
+	)
+
+	collectionAccountRoutes := api.Group("/collection-accounts")
+
+	collectionAccountRoutes.Use(
+		middleware.RequireAuth(authService),
+	)
+
+	collectionAccountRoutes.Use(
+		middleware.EnsureProfile(sqlc.New(db)),
+	)
+
+	collectionAccountHandler.Register(collectionAccountRoutes)
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           router,
